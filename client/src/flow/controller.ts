@@ -15,6 +15,7 @@ import {
 import { listenOnce, stopListening, sttSupported } from "../voice/stt";
 import { cancelSpeech, speak, isSpeaking } from "../voice/tts";
 import { startBargeIn, stopBargeIn } from "../voice/bargeIn";
+import { playChime, playDialBurst, playTick, setSoundsEnabled } from "../voice/sounds";
 import { SAY, summarySpeech } from "../lib/phrases";
 
 export type Phase = "idle" | "listening" | "askArea" | "confirming" | "swarming" | "summary" | "holding" | "done";
@@ -73,6 +74,9 @@ export interface UIState {
   listeningInId?: string;
   desksOnline: string[];
   connected: boolean;
+  sounds: boolean;
+  /** Guided demo: scripted request, no microphone needed, auto "call the first one". */
+  demo: boolean;
 }
 
 const initial = (): UIState => ({
@@ -95,8 +99,12 @@ const initial = (): UIState => ({
   wide: false,
   desksOnline: [],
   connected: false,
+  sounds: true,
+  demo: false,
   error: sttSupported ? undefined : "unsupported",
 });
+
+export const DEMO_REQUEST = "I need an ICU bed with a ventilator near Whitefield, my father had a heart attack";
 
 export class Controller {
   state: UIState = initial();
@@ -116,13 +124,18 @@ export class Controller {
       const map: Record<string, CallState> = {};
       for (const c of calls) map[c.hospitalId] = c;
       this.set({ swarmId, calls: map, order: calls.map((c) => c.hospitalId) });
+      playDialBurst();
     });
     this.socket.on("call:update", ({ swarmId, call }) => {
       if (swarmId !== this.state.swarmId) return;
+      const before = this.state.calls[call.hospitalId]?.status;
+      if (before !== call.status && ["AVAILABLE", "MAYBE", "FULL", "NO_ANSWER"].includes(call.status)) playTick(call.status === "AVAILABLE");
       this.set({ calls: { ...this.state.calls, [call.hospitalId]: call } });
     });
     this.socket.on("swarm:firstBed", ({ swarmId }) => {
-      if (swarmId === this.state.swarmId && this.state.phase === "swarming") void this.say(SAY.firstBed[this.state.lang], { listenAfter: false });
+      if (swarmId !== this.state.swarmId || this.state.phase !== "swarming") return;
+      playChime();
+      void this.say(SAY.firstBed[this.state.lang], { listenAfter: false });
     });
     this.socket.on("swarm:done", (summary) => {
       if (summary.swarmId !== this.state.swarmId) return;
@@ -154,7 +167,7 @@ export class Controller {
   }
 
   private noMic() {
-    return this.state.error === "mic-blocked" || this.state.error === "unsupported";
+    return this.state.demo || this.state.error === "mic-blocked" || this.state.error === "unsupported";
   }
 
   /** Without a microphone, the confirm window still ends on time; other steps wait for typing or taps. */
@@ -230,6 +243,32 @@ export class Controller {
     void this.handle(text, 1, this.ctxForPhase());
   };
 
+  /**
+   * Guided demo for judges: no microphone needed. A second voice "speaks" the request
+   * (with live captions), Test Mode runs a repeatable swarm, then it holds the best bed.
+   */
+  runDemo = async () => {
+    this.reset();
+    this.set({ demo: true, testMode: true, phase: "listening", lang: "en" });
+    const t = this.token;
+    const words = DEMO_REQUEST.split(" ");
+    const said = speak(DEMO_REQUEST, { variant: 1, pitch: 1.15, rate: 1.05 });
+    for (let i = 1; i <= words.length; i++) {
+      if (t !== this.token) return;
+      this.set({ micOn: true, interim: words.slice(0, i).join(" ") });
+      await new Promise((r) => setTimeout(r, 230));
+    }
+    await said;
+    if (t !== this.token) return;
+    this.set({ micOn: false, interim: "", userSaid: DEMO_REQUEST });
+    await this.handle(DEMO_REQUEST, 0.93, "request");
+  };
+
+  toggleSounds = () => {
+    setSoundsEnabled(!this.state.sounds);
+    this.set({ sounds: !this.state.sounds });
+  };
+
   pickArea = (areaId: string) => {
     stopListening();
     cancelSpeech();
@@ -255,7 +294,7 @@ export class Controller {
     cancelSpeech();
     clearInterval(this.countdownTimer);
     if (this.state.swarmId && this.state.phase === "swarming") this.socket.emit("swarm:stop", { swarmId: this.state.swarmId });
-    const keep = { chipLang: this.state.chipLang, lang: this.state.chipLang, testMode: this.state.testMode, interruptByVoice: this.state.interruptByVoice, desksOnline: this.state.desksOnline, connected: this.state.connected };
+    const keep = { chipLang: this.state.chipLang, lang: this.state.chipLang, testMode: this.state.testMode, interruptByVoice: this.state.interruptByVoice, desksOnline: this.state.desksOnline, connected: this.state.connected, sounds: this.state.sounds };
     this.state = { ...initial(), ...keep };
     this.listeners.forEach((l) => l());
   };
@@ -463,6 +502,14 @@ export class Controller {
     if (wasStopped) return;
     const hasAny = summary.options.length > 0;
     await this.say(summarySpeech(this.state.lang, this.optionSpeech(summary.options)));
+    if (this.state.demo) {
+      // Guided demo: act as if the user said "call the first one" (or "search a bigger area").
+      const best = summary.options.find((o) => o.status === "AVAILABLE");
+      await new Promise((r) => setTimeout(r, 900));
+      if (best) return this.hold(best);
+      this.set({ demo: false });
+      return this.searchWider();
+    }
     if (!hasAny) {
       this.set({ question: "wider" });
       return this.listen("yesno");
@@ -539,7 +586,7 @@ export class Controller {
     const lostBed = result.kept === false;
     this.set({ holdResult: { kept: result.kept, transcript: result.transcript } });
     if (result.kept) {
-      this.set({ phase: "done", panel: "directions", panelHospitalId: option.hospitalId });
+      this.set({ phase: "done", panel: "directions", panelHospitalId: option.hospitalId, demo: false });
       await this.say(SAY.kept(this.state.lang, h.name, option.contact));
       return;
     }
@@ -548,9 +595,15 @@ export class Controller {
       const next = options.find((o) => o.hospitalId !== option.hospitalId && o.status === "AVAILABLE") ?? options.find((o) => o.hospitalId !== option.hospitalId);
       this.set({ question: next ? "callNext" : "wider", nextOption: next, phase: "summary" });
       await this.say(SAY.gone(this.state.lang, next ? hospitalById(next.hospitalId)!.name : undefined));
+      if (this.state.demo) {
+        await new Promise((r) => setTimeout(r, 700));
+        if (next) return this.hold(next);
+        this.set({ demo: false });
+        return this.searchWider();
+      }
       return this.listen("yesno");
     }
-    this.set({ phase: "done" });
+    this.set({ phase: "done", demo: false });
     await this.say(SAY.unconfirmed[this.state.lang]);
   }
 }

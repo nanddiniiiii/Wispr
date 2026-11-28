@@ -4,9 +4,11 @@ interface Props {
   disabled?: boolean;
   onTap: () => void;
   size?: "lg" | "md";
+  /** Hide the text label (used in the phone bottom bar). */
+  compact?: boolean;
 }
 
-export function MicButton({ micOn, speaking, disabled, onTap, size = "lg" }: Props) {
+export function MicButton({ micOn, speaking, disabled, onTap, size = "lg", compact = false }: Props) {
   const dim = size === "lg" ? "h-24 w-24" : "h-16 w-16";
   const label = speaking ? "Tap to interrupt" : micOn ? "Listening… tap to stop" : "Tap and speak";
   return (
@@ -42,7 +44,7 @@ export function MicButton({ micOn, speaking, disabled, onTap, size = "lg" }: Pro
           )}
         </span>
       </button>
-      <span className="text-xs font-medium text-ink-soft">{label}</span>
+      {!compact && <span className="text-xs font-medium text-ink-soft">{label}</span>}
     </div>
   );
 }

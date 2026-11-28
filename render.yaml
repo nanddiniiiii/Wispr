@@ -1,0 +1,14 @@
+# One-click deploy on Render (render.com → New → Blueprint → pick this repo).
+# One web service serves the app, the API and the live call events. No API keys needed.
+services:
+  - type: web
+    name: swarm-caller
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
