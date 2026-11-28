@@ -22,6 +22,52 @@
   --color-call-soft: #e0eaff;
 }
 
+/* Dark mode: same token names, darker values. Chosen theme wins; otherwise follow the device. */
+:root[data-theme="dark"] {
+  --color-ink: #e7eef6;
+  --color-ink-soft: #9fb0c3;
+  --color-line: #2a3647;
+  --color-paper: #0d141f;
+  --color-card: #152031;
+  --color-brand: #2bb3a6;
+  --color-brand-dark: #1f9a8e;
+  --color-brand-soft: #133b3a;
+  --color-ok: #4ade80;
+  --color-ok-soft: #12321f;
+  --color-maybe: #fbbf24;
+  --color-maybe-soft: #3a2c0c;
+  --color-full: #94a3b8;
+  --color-full-soft: #1e2a3a;
+  --color-bad: #f87171;
+  --color-bad-soft: #3b1518;
+  --color-call: #7aa2ff;
+  --color-call-soft: #16244a;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-ink: #e7eef6;
+    --color-ink-soft: #9fb0c3;
+    --color-line: #2a3647;
+    --color-paper: #0d141f;
+    --color-card: #152031;
+    --color-brand: #2bb3a6;
+    --color-brand-dark: #1f9a8e;
+    --color-brand-soft: #133b3a;
+    --color-ok: #4ade80;
+    --color-ok-soft: #12321f;
+    --color-maybe: #fbbf24;
+    --color-maybe-soft: #3a2c0c;
+    --color-full: #94a3b8;
+    --color-full-soft: #1e2a3a;
+    --color-bad: #f87171;
+    --color-bad-soft: #3b1518;
+    --color-call: #7aa2ff;
+    --color-call-soft: #16244a;
+    color-scheme: dark;
+  }
+}
+
 html,
 body,
 #root {
@@ -113,6 +159,24 @@ body {
 /* Soften the default map so the call lines stand out */
 .muted-tiles {
   filter: grayscale(0.85) brightness(1.06) contrast(0.92);
+}
+:root[data-theme="dark"] .muted-tiles {
+  filter: grayscale(0.9) invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9);
+}
+:root[data-theme="dark"] .leaflet-container {
+  background: #0d141f;
+}
+:root[data-theme="dark"] .leaflet-bar a {
+  background: var(--color-card);
+  color: var(--color-ink);
+  border-color: var(--color-line);
+}
+:root[data-theme="dark"] .leaflet-control-attribution {
+  background: rgba(21, 32, 49, 0.8);
+  color: var(--color-ink-soft);
+}
+:root[data-theme="dark"] .leaflet-control-attribution a {
+  color: var(--color-brand);
 }
 
 @media (prefers-reduced-motion: reduce) {

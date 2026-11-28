@@ -1,4 +1,5 @@
 import type { BedType } from "@swarm/shared";
+import { toLatin } from "../nlu/translit";
 
 /**
  * Reads ONE hospital reply (as speech-to-text would give it) and decides what it means.
@@ -46,7 +47,6 @@ const HOLD = /\b(hold|one minute|ek minute|1 minute|ondu nimisha|wait|line pe ra
 const TRANSFER = /\b(transfer|put you through|connecting you|connect karti|connect maadteeni|desk ge|desk pe)\b/;
 const QUESTION_AGE = /\b(age|how old|umar|eshtu)\b/;
 const QUESTION_INS = /\b(insurance|cash|payment)\b/;
-const QUESTION_WHAT = /\b(what happened|what is the case|kya hua|enaaytu|which patient)\b/;
 const GREETING = /\b(hello|haan|yes|tell me|boliye|heli|go ahead|icu desk here|icu here|maatadtidini|bol rahe)\b/;
 
 function findContact(raw: string): string | undefined {
@@ -63,7 +63,9 @@ function hoursOf(t: string): number | undefined {
   return Number(m[1]) || NUM[m[1]];
 }
 
-export function classifyRules(raw: string, confidence: number, ctx: { expect: Expect; bedType: BedType }): Classification {
+export function classifyRules(spoken: string, confidence: number, ctx: { expect: Expect; bedType: BedType }): Classification {
+  // A real front desk answering in Hindi/Kannada script (desk mode) becomes Latin first.
+  const raw = toLatin(spoken);
   const text = raw.replace(/…/g, " ").toLowerCase().replace(/[^\p{L}\p{N}\s?.]/gu, " ").replace(/\s+/g, " ").trim();
   const contact = findContact(raw);
   const words = text.split(" ").filter((w) => w.length > 0);

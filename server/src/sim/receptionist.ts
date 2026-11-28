@@ -1,4 +1,4 @@
-import type { BedType, Hospital, SwarmRequest } from "@swarm/shared";
+import type { Hospital, SwarmRequest } from "@swarm/shared";
 import { chance, intBetween, pick, between, type Rng } from "../lib/rng";
 import * as P from "./phrases";
 import type { Style } from "./phrases";
@@ -191,8 +191,4 @@ export class SimReceptionist implements Receptionist {
         return this.say(this.truth.stillThereLater ? P.HOLD_BED_KEEP : P.HOLD_BED_GONE, { garble: false });
     }
   }
-}
-
-export function bedTypeLabel(b: BedType) {
-  return b === "ICU_VENTILATOR" ? "ICU bed with a ventilator" : b === "NICU" ? "NICU bed" : "ICU bed";
 }

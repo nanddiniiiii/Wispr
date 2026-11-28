@@ -1,5 +1,6 @@
 import { AREAS, type Area, type BedType, type Lang } from "@swarm/shared";
 import { guessAreas, similarity } from "./fuzzy";
+import { toLatin } from "./translit";
 
 export type Command = "STOP" | "CALL_FIRST" | "CALL_NUMBER" | "DIRECTIONS" | "WIDER" | "SHARE" | "YES" | "NO" | "REPEAT";
 
@@ -90,21 +91,22 @@ function conditionOf(t: string): string | undefined {
 }
 
 function commandOf(t: string): { command?: Command; optionIndex?: number } {
-  if (has(t, /^(stop|cancel|ruko|ruk jao|band karo|nillisi|beda|wait stop)\b|\b(stop|cancel) (it|calls|calling|everything|search)\b|^stop$/)) return { command: "STOP" };
+  // Includes romanised Hindi/Kannada and the output of transliterated native script.
+  if (has(t, /^(stop|cancel|ruko|roko|ruk jao|band karo|bas karo|nillisi|nillisu|beda|wait stop)\b|\b(stop|cancel) (it|calls|calling|everything|search)\b|^stop$/)) return { command: "STOP" };
   const ord: [RegExp, number][] = [
-    [/\b(first|1st|top|number one|pehla|pehle|modalane|modala)\b/, 0],
-    [/\b(second|2nd|number two|doosra|dusra|eradane)\b/, 1],
-    [/\b(third|3rd|number three|teesra|moorane)\b/, 2],
+    [/\b(first|1st|top|number one|pehla|pehle|pahala|pahla|pahale|pahle|modalane\w*|modala\w*)\b/, 0],
+    [/\b(second|2nd|number two|doosra|dusra|dusara|dusare|eradane\w*)\b/, 1],
+    [/\b(third|3rd|number three|teesra|tisara|tisare|moorane\w*|murane\w*)\b/, 2],
   ];
-  if (has(t, /\b(call|book|phone|contact|reserve|hold|go with|choose|select|lagao|maadi)\b/)) {
+  if (has(t, /\b(call|book|phone|contact|reserve|hold|go with|choose|select|lagao|karo|kijie|maadi|kare)\b/)) {
     for (const [re, i] of ord) if (re.test(t)) return { command: i === 0 ? "CALL_FIRST" : "CALL_NUMBER", optionIndex: i };
   }
-  if (has(t, /\b(direction|directions|route|map|navigate|how to go|rasta|raasta|daari|location)\b/)) return { command: "DIRECTIONS" };
-  if (has(t, /\b(bigger|wider|more hospitals|further|farther|far away|expand|all hospitals|zyada|aur door|doora|whole city)\b/)) return { command: "WIDER" };
-  if (has(t, /\b(share|whatsapp|send it|send this|forward)\b/)) return { command: "SHARE" };
-  if (has(t, /\b(repeat|again|say that again|phir se|matte heli|what did you say)\b/)) return { command: "REPEAT" };
-  if (has(t, /^(yes|yeah|yep|yup|haan|han|ha|haudu|ok|okay|sure|please|go ahead|do it|correct|right|theek hai|sari)\b/)) return { command: "YES" };
-  if (has(t, /^(no|nope|nahi|nahin|illa|wrong|galat|not that)\b/)) return { command: "NO" };
+  if (has(t, /\b(direction|directions|route|map|navigate|how to go|rasta|raasta|rasta dikhao|daari|location)\b/)) return { command: "DIRECTIONS" };
+  if (has(t, /\b(bigger|wider|more hospitals|further|farther|far away|expand|all hospitals|zyada|aur door|doora|whole city|bare ilake|bade ilake|bada ilaka|dodda|doddadu)\b/)) return { command: "WIDER" };
+  if (has(t, /\b(share|whatsapp|send it|send this|forward|bhejo|kalisi)\b/)) return { command: "SHARE" };
+  if (has(t, /\b(repeat|again|say that again|phir se|fir se|matte heli|matte|what did you say)\b/)) return { command: "REPEAT" };
+  if (has(t, /^(yes|yeah|yep|yup|haan|han|ha|haudu|ok|okay|sure|please|go ahead|do it|correct|right|theek hai|thik hai|ji haan|sari)\b/)) return { command: "YES" };
+  if (has(t, /^(no|nope|nahi|nahin|illa|beda|wrong|galat|not that)\b/)) return { command: "NO" };
   return {};
 }
 
@@ -117,9 +119,11 @@ function areaGuessList(text: string, areaId: string | undefined, solid: boolean)
   return solid || text.trim() ? guesses.map((a) => ({ id: a.id, name: a.name })) : [];
 }
 
-export function understandRules(text: string, sttConfidence = 1): Understanding {
+export function understandRules(rawText: string, sttConfidence = 1): Understanding {
+  const lang = detectLang(rawText);
+  // Hindi / Kannada speech arrives in native script: convert to Latin for the rules.
+  const text = toLatin(rawText);
   const t = norm(text);
-  const lang = detectLang(text);
   const mentions = findMentions(text);
   let areaId: string | undefined;
   let rejectedAreaId: string | undefined;
@@ -130,7 +134,7 @@ export function understandRules(text: string, sttConfidence = 1): Understanding 
     const first = mentions[0];
     const before = words.slice(Math.max(0, first.index - 2), first.index).join(" ");
     const after = words.slice(first.index + 1, first.index + 3).join(" ");
-    if (/\b(not|no|wrong|galat)\b/.test(before) || /\b(nahi|illa|alla|not)\b/.test(after)) {
+    if (/\b(not|no|wrong|galat)\b/.test(before) || /\b(nahi|nahin|illa|alla|not|beda)\b/.test(after)) {
       rejectedAreaId = first.area.id;
       areaId = mentions[mentions.length - 1].area.id;
     } else {

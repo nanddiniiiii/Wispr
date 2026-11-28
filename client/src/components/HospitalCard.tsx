@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { areaById, hospitalById, type CallState } from "@swarm/shared";
+import { areaById, hospitalById, type CallState, type Lang } from "@swarm/shared";
+import { STATUS_LABEL, UI, fmt } from "../lib/i18n";
 import { STATUS_UI, isLive } from "../lib/status";
 
 interface Props {
@@ -7,9 +8,10 @@ interface Props {
   listening: boolean;
   onListen: () => void;
   rank?: number;
+  lang: Lang;
 }
 
-export function HospitalCard({ call, listening, onListen, rank }: Props) {
+export function HospitalCard({ call, listening, onListen, rank, lang }: Props) {
   const h = hospitalById(call.hospitalId)!;
   const ui = STATUS_UI[call.status];
   const live = isLive(call.status);
@@ -33,18 +35,18 @@ export function HospitalCard({ call, listening, onListen, rank }: Props) {
             {h.name}
           </h3>
           <p className="text-xs text-ink-soft">
-            {areaById(h.areaId)!.name} · {call.distanceKm} km · ~{call.etaMin} min
-            {call.human && <span className="ml-1 rounded bg-brand-soft px-1 font-medium text-brand">live person</span>}
+            {areaById(h.areaId)!.name} · {fmt.kmMin(lang, call.distanceKm, call.etaMin)}
+            {call.human && <span className="ml-1 rounded bg-brand-soft px-1 font-medium text-brand">{UI.livePerson[lang]}</span>}
           </p>
         </div>
         <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${ui.cls}`}>
           <span className={`h-1.5 w-1.5 rounded-full ${ui.dot} ${live ? "animate-pulse" : ""}`} />
-          {ui.label}
+          {STATUS_LABEL[call.status][lang]}
         </span>
       </header>
 
       <div ref={scroller} className="mt-2 h-24 space-y-1 overflow-y-auto rounded-lg bg-paper p-2 text-xs leading-snug" aria-live="polite">
-        {lines.length === 0 && <p className="text-ink-soft">{call.status === "QUEUED" ? "Waiting…" : "Dialling…"}</p>}
+        {lines.length === 0 && <p className="text-ink-soft">{call.status === "QUEUED" ? UI.waiting[lang] : UI.dialling[lang]}</p>}
         {lines.map((l, i) => (
           <p key={i} className={l.speaker === "system" ? "italic text-ink-soft" : ""}>
             {l.speaker !== "system" && (
@@ -61,7 +63,7 @@ export function HospitalCard({ call, listening, onListen, rank }: Props) {
       <footer className="mt-2 flex items-center justify-between gap-2 text-xs">
         <p className="min-w-0 truncate text-ink-soft">
           {call.status === "AVAILABLE" && call.contact ? (
-            <span className="font-medium text-ok">Ask for {call.contact}</span>
+            <span className="font-medium text-ok">{UI.askFor[lang]} {call.contact}</span>
           ) : (
             call.note ?? (call.timeHint ? `May have a bed ${call.timeHint}` : "")
           )}
@@ -73,7 +75,7 @@ export function HospitalCard({ call, listening, onListen, rank }: Props) {
           className="shrink-0 rounded-md border border-line px-2 py-1 font-medium hover:bg-paper disabled:opacity-40"
           aria-pressed={listening}
         >
-          {listening ? "■ Stop" : "🎧 Listen"}
+          {listening ? UI.stopListen[lang] : UI.listen[lang]}
         </button>
       </footer>
     </article>

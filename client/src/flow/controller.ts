@@ -13,10 +13,10 @@ import {
   type TranscriptLine,
 } from "@swarm/shared";
 import { listenOnce, stopListening, sttSupported } from "../voice/stt";
-import { cancelSpeech, speak, isSpeaking } from "../voice/tts";
+import { cancelSpeech, speak, speakPhrase, isSpeaking } from "../voice/tts";
 import { startBargeIn, stopBargeIn } from "../voice/bargeIn";
 import { playChime, playDialBurst, playTick, setSoundsEnabled } from "../voice/sounds";
-import { SAY, summarySpeech } from "../lib/phrases";
+import { SAY, join, shown, summaryPhrase, type Phrase } from "../lib/phrases";
 
 export type Phase = "idle" | "listening" | "askArea" | "confirming" | "swarming" | "summary" | "holding" | "done";
 type Ctx = "request" | "area" | "confirm" | "command" | "yesno" | "swarm";
@@ -135,7 +135,7 @@ export class Controller {
     this.socket.on("swarm:firstBed", ({ swarmId }) => {
       if (swarmId !== this.state.swarmId || this.state.phase !== "swarming") return;
       playChime();
-      void this.say(SAY.firstBed[this.state.lang], { listenAfter: false });
+      void this.say(SAY.firstBed, { listenAfter: false });
     });
     this.socket.on("swarm:done", (summary) => {
       if (summary.swarmId !== this.state.swarmId) return;
@@ -158,10 +158,14 @@ export class Controller {
   }
 
   // ---------- voice primitives ----------
-  private async say(text: string, opts: { slow?: boolean; listenAfter?: boolean } = {}) {
-    this.set({ appSaid: text, speaking: true });
+  private lastPhrase?: Phrase;
+
+  /** Show the phrase in the user's language and speak it (native voice if the device has one). */
+  private async say(ph: Phrase, opts: { slow?: boolean; listenAfter?: boolean } = {}) {
+    this.lastPhrase = ph;
+    this.set({ appSaid: shown(ph, this.state.lang), speaking: true });
     if (this.state.interruptByVoice) void startBargeIn(() => cancelSpeech());
-    await speak(text, { lang: this.state.lang, rate: opts.slow ? 0.85 : 1.02 });
+    await speakPhrase(ph, this.state.lang, { rate: opts.slow ? 0.85 : 1.02 });
     stopBargeIn();
     this.set({ speaking: false });
   }
@@ -282,7 +286,7 @@ export class Controller {
     void this.runCommand({ command: cmd, optionIndex } as Understanding);
   };
 
-  setChipLang = (l: Lang) => this.set({ chipLang: l, lang: l });
+  setChipLang = (l: Lang) => this.set({ chipLang: l, lang: l, appSaid: this.lastPhrase ? shown(this.lastPhrase, l) : "" });
   toggleTestMode = () => this.set({ testMode: !this.state.testMode });
   toggleInterrupt = () => this.set({ interruptByVoice: !this.state.interruptByVoice });
   closePanel = () => this.set({ panel: undefined });
@@ -341,13 +345,13 @@ export class Controller {
     this.silenceCount++;
     const prompt = ctx === "area" ? SAY.whichArea : ctx === "command" ? SAY.nextPrompt : ctx === "yesno" ? null : SAY.hint;
     if (this.silenceCount === 1) {
-      const line = `${SAY.repeatSlow[this.state.lang]} ${prompt ? prompt[this.state.lang] : this.state.appSaid}`;
+      const line = join(SAY.repeatSlow, prompt ?? this.lastPhrase ?? SAY.hint);
       await this.say(line, { slow: true });
       return this.listen(ctx);
     }
     this.silenceCount = 0;
     if (ctx === "area" && !this.state.areaButtons.length) this.set({ areaButtons: AREAS.map((a) => ({ id: a.id, name: a.name })) });
-    await this.say(SAY.tapInstead[this.state.lang]);
+    await this.say(SAY.tapInstead);
   }
 
   private async handle(text: string, confidence: number, ctx: Ctx): Promise<void> {
@@ -356,7 +360,7 @@ export class Controller {
     if (u.lang !== "en") this.set({ lang: u.lang });
     if (u.emergency && !this.state.emergency) {
       this.set({ emergency: true });
-      await this.say(SAY.emergency[this.state.lang]);
+      await this.say(SAY.emergency);
     }
 
     if (u.command === "STOP" && (ctx === "swarm" || ctx === "confirm")) return this.stopSwarm(ctx);
@@ -369,7 +373,7 @@ export class Controller {
         if (u.command === "NO" && !u.areaId) {
           clearInterval(this.countdownTimer);
           this.set({ phase: "askArea", countdown: 0 });
-          await this.say(SAY.whatChange[this.state.lang]);
+          await this.say(SAY.whatChange);
           return this.listen("area");
         }
         if (u.areaId || u.bedType) {
@@ -412,17 +416,17 @@ export class Controller {
     this.mergeDraft(u);
     if (u.lowConfidence) {
       this.set({ phase: "askArea", areaButtons: u.areaGuesses.slice(0, 3) });
-      await this.say(SAY.noisy[this.state.lang]);
+      await this.say(SAY.noisy);
       return this.listen("area");
     }
     if (!this.state.draft.areaId) {
       if (ctx === "area") {
         this.set({ areaButtons: u.areaGuesses.length ? u.areaGuesses.slice(0, 3) : AREAS.map((a) => ({ id: a.id, name: a.name })) });
-        await this.say(SAY.noArea[this.state.lang]);
+        await this.say(SAY.noArea);
         return this.listen("area");
       }
       this.set({ phase: "askArea", areaButtons: [] });
-      await this.say(SAY.whichArea[this.state.lang]);
+      await this.say(SAY.whichArea);
       return this.listen("area");
     }
     this.set({ areaButtons: [] });
@@ -435,7 +439,7 @@ export class Controller {
     const bed = d.bedType ?? "ICU";
     const area = areaById(d.areaId!)!;
     this.set({ phase: "confirming", draft: { ...d, bedType: bed }, wide: false, swarmId: undefined, calls: {}, order: [], summary: undefined, holdResult: undefined, holdTarget: undefined, question: undefined });
-    await this.say(SAY.confirm(this.state.lang, bed, area.name));
+    await this.say(SAY.confirm(bed, area.name));
     if (t !== this.token) return;
     // 3 seconds to say "stop" or correct it.
     this.set({ countdown: 3 });
@@ -484,7 +488,7 @@ export class Controller {
     this.token++;
     stopListening();
     this.set({ phase: "done", countdown: 0 });
-    await this.say(ctx === "swarm" ? SAY.stopped[this.state.lang] : SAY.cancelled[this.state.lang]);
+    await this.say(ctx === "swarm" ? SAY.stopped : SAY.cancelled);
   }
 
   private optionSpeech(options: RankedOption[]) {
@@ -501,7 +505,7 @@ export class Controller {
     this.set({ summary, phase: wasStopped ? this.state.phase : "summary" });
     if (wasStopped) return;
     const hasAny = summary.options.length > 0;
-    await this.say(summarySpeech(this.state.lang, this.optionSpeech(summary.options)));
+    await this.say(summaryPhrase(this.optionSpeech(summary.options)));
     if (this.state.demo) {
       // Guided demo: act as if the user said "call the first one" (or "search a bigger area").
       const best = summary.options.find((o) => o.status === "AVAILABLE");
@@ -514,7 +518,7 @@ export class Controller {
       this.set({ question: "wider" });
       return this.listen("yesno");
     }
-    await this.say(SAY.nextPrompt[this.state.lang]);
+    await this.say(SAY.nextPrompt);
     return this.listen("command");
   }
 
@@ -543,24 +547,24 @@ export class Controller {
         const target = s.holdTarget ?? options.find((o) => o.status === "AVAILABLE") ?? options[0];
         if (!target) return;
         this.set({ panel: "directions", panelHospitalId: target.hospitalId });
-        await this.say(SAY.directions[s.lang]);
+        await this.say(SAY.directions);
         return this.listen("command");
       }
       case "SHARE":
         this.set({ panel: "share" });
-        await this.say(SAY.sharing[s.lang]);
+        await this.say(SAY.sharing);
         return;
       case "REPEAT":
         if (s.summary) return this.onSwarmDoneRepeat();
         return;
       default:
-        await this.say(SAY.nextPrompt[s.lang], { slow: true });
+        await this.say(SAY.nextPrompt, { slow: true });
         return this.listen(s.question ? "yesno" : "command");
     }
   }
 
   private async onSwarmDoneRepeat(): Promise<void> {
-    await this.say(summarySpeech(this.state.lang, this.optionSpeech(this.state.summary!.options)), { slow: true });
+    await this.say(summaryPhrase(this.optionSpeech(this.state.summary!.options)), { slow: true });
     return this.listen("command");
   }
 
@@ -573,7 +577,7 @@ export class Controller {
   private async hold(option: RankedOption): Promise<void> {
     const h = hospitalById(option.hospitalId)!;
     this.set({ phase: "holding", holdTarget: option, holdResult: undefined, question: undefined });
-    await this.say(SAY.holding(this.state.lang, h.name));
+    await this.say(SAY.holding(h.name));
     const result = await new Promise<{ kept: boolean | null; transcript: TranscriptLine[] }>((resolve) => {
       this.holdWaiter = resolve;
       this.socket.emit("hold:request", { swarmId: this.state.swarmId!, hospitalId: option.hospitalId });
@@ -587,14 +591,14 @@ export class Controller {
     this.set({ holdResult: { kept: result.kept, transcript: result.transcript } });
     if (result.kept) {
       this.set({ phase: "done", panel: "directions", panelHospitalId: option.hospitalId, demo: false });
-      await this.say(SAY.kept(this.state.lang, h.name, option.contact));
+      await this.say(SAY.kept(h.name, option.contact));
       return;
     }
     if (lostBed) {
       const options = this.state.summary?.options ?? [];
       const next = options.find((o) => o.hospitalId !== option.hospitalId && o.status === "AVAILABLE") ?? options.find((o) => o.hospitalId !== option.hospitalId);
       this.set({ question: next ? "callNext" : "wider", nextOption: next, phase: "summary" });
-      await this.say(SAY.gone(this.state.lang, next ? hospitalById(next.hospitalId)!.name : undefined));
+      await this.say(SAY.gone(next ? hospitalById(next.hospitalId)!.name : undefined));
       if (this.state.demo) {
         await new Promise((r) => setTimeout(r, 700));
         if (next) return this.hold(next);
@@ -604,7 +608,7 @@ export class Controller {
       return this.listen("yesno");
     }
     this.set({ phase: "done", demo: false });
-    await this.say(SAY.unconfirmed[this.state.lang]);
+    await this.say(SAY.unconfirmed);
   }
 }
 

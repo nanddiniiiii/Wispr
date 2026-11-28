@@ -28,8 +28,6 @@ app.get("/api/health", (_req, res) => res.json({ ok: true }));
 
 app.get("/api/config", (_req, res) =>
   res.json({
-    llm: Boolean(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY),
-    sarvam: Boolean(process.env.SARVAM_API_KEY),
     desks: desks.online(),
   }),
 );
@@ -93,5 +91,5 @@ if (existsSync(clientDist)) {
 
 http.listen(PORT, () => {
   console.log(`Swarm Caller server on http://localhost:${PORT}`);
-  console.log(`Mode: ${process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY ? "LLM available" : "keyless (rules + simulator)"}`);
+  console.log("Keyless mode: rules + call simulator (no API keys needed)");
 });

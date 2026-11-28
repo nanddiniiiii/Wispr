@@ -63,7 +63,34 @@ const UNDERSTAND: U[] = [
   ["yes please", (u) => u.command === "YES", "yes"],
   ["my mother is 72 years old, ICU in Hebbal", (u) => u.patientAge === 72 && u.areaId === "hebbal", "age"],
   ["I need a bed", (u) => !u.areaId, "missing area"],
+  // Native script, as Chrome's hi-IN / kn-IN recognisers return it
+  ["मुझे व्हाइटफील्ड के पास वेंटिलेटर वाला आईसीयू बेड चाहिए, पापा को हार्ट अटैक आया है", (u) => u.areaId === "whitefield" && u.bedType === "ICU_VENTILATOR" && u.condition === "heart patient" && u.lang === "hi", "Hindi script"],
+  ["ನನಗೆ ಜಯನಗರ ಹತ್ತಿರ ಐಸಿಯು ಬೆಡ್ ಬೇಕು, ಅಪ್ಪನಿಗೆ ಸ್ಟ್ರೋಕ್ ಆಗಿದೆ", (u) => u.areaId === "jayanagar" && u.bedType === "ICU" && u.condition === "stroke patient" && u.lang === "kn", "Kannada script"],
+  ["कोरमंगला में आईसीयू बेड", (u) => u.areaId === "koramangala", "Hindi area"],
+  ["ಮಾರತಹಳ್ಳಿ", (u) => u.areaId === "marathahalli", "Kannada area"],
+  ["व्हाइटफील्ड नहीं, बेलंदूर", (u) => u.areaId === "bellandur" && u.rejectedAreaId === "whitefield", "Hindi correction"],
+  ["रुको", (u) => u.command === "STOP", "Hindi stop"],
+  ["ನಿಲ್ಲಿಸಿ", (u) => u.command === "STOP", "Kannada stop"],
+  ["पहले वाले को कॉल करो", (u) => u.command === "CALL_FIRST", "Hindi call first"],
+  ["ಮೊದಲನೇದಕ್ಕೆ ಕರೆ ಮಾಡಿ", (u) => u.command === "CALL_FIRST", "Kannada call first"],
+  ["हाँ", (u) => u.command === "YES", "Hindi yes"],
+  ["ಹೌದು", (u) => u.command === "YES", "Kannada yes"],
+  ["नहीं", (u) => u.command === "NO", "Hindi no"],
+  ["रास्ता दिखाओ", (u) => u.command === "DIRECTIONS", "Hindi directions"],
+  ["वह सांस नहीं ले रहे", (u) => u.emergency, "Hindi emergency"],
+  ["ಅವರಿಗೆ ಉಸಿರು ಇಲ್ಲ", (u) => u.emergency, "Kannada emergency"],
 ];
+
+const NATIVE_REPLIES: C[] = [
+  ["हाँ जी, एक आईसीयू बेड खाली है, इमरजेंसी में आ जाइए", 0.85, "MAIN", "ICU", "AVAILABLE"],
+  ["सब फुल है, सॉरी", 0.85, "MAIN", "ICU", "FULL"],
+  ["एक मिनट होल्ड कीजिए", 0.85, "MAIN", "ICU", "HOLD"],
+  ["दो घंटे बाद कॉल कीजिए", 0.85, "MAIN", "ICU", "MAYBE"],
+  ["ಹೌದು, ಒಂದು ಐಸಿಯು ಬೆಡ್ ಇದೆ, ಬನ್ನಿ", 0.85, "MAIN", "ICU", "AVAILABLE"],
+  ["ಎಲ್ಲಾ ಫುಲ್ ಆಗಿದೆ", 0.85, "MAIN", "ICU", "FULL"],
+  ["डॉक्टर राव से मिलिए", 0.85, "CONTACT", "ICU", "CONTACT"],
+];
+REPLIES.push(...NATIVE_REPLIES);
 
 let pass = 0;
 let fail = 0;

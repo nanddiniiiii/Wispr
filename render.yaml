@@ -5,6 +5,7 @@ services:
     name: swarm-caller
     runtime: node
     plan: free
+    branch: main
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health

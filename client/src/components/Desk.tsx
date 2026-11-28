@@ -40,7 +40,7 @@ export function Desk({ initialId }: { initialId?: string }) {
     s.on("desk:say", async ({ text }) => {
       setLines((l) => [...l, { who: "ai", text }]);
       setSpeaking(true);
-      await speak(text, { lang: "en" });
+      await speak(text);
       setSpeaking(false);
       void listenReply();
     });

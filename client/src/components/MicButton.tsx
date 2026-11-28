@@ -1,3 +1,6 @@
+import type { Lang } from "@swarm/shared";
+import { UI } from "../lib/i18n";
+
 interface Props {
   micOn: boolean;
   speaking: boolean;
@@ -6,11 +9,12 @@ interface Props {
   size?: "lg" | "md";
   /** Hide the text label (used in the phone bottom bar). */
   compact?: boolean;
+  lang?: Lang;
 }
 
-export function MicButton({ micOn, speaking, disabled, onTap, size = "lg", compact = false }: Props) {
+export function MicButton({ micOn, speaking, disabled, onTap, size = "lg", compact = false, lang = "en" }: Props) {
   const dim = size === "lg" ? "h-24 w-24" : "h-16 w-16";
-  const label = speaking ? "Tap to interrupt" : micOn ? "Listening… tap to stop" : "Tap and speak";
+  const label = speaking ? UI.interrupt[lang] : micOn ? UI.listening[lang] : UI.tapSpeak[lang];
   return (
     <div className="flex flex-col items-center gap-2">
       <button

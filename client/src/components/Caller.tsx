@@ -1,20 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
-import { AREAS, BED_LABEL, areaById, hospitalById, type Lang, type RankedOption } from "@swarm/shared";
+import { AREAS, areaById, hospitalById, type BedType, type Lang, type RankedOption } from "@swarm/shared";
 import { useController } from "../flow/useController";
 import { MicButton } from "./MicButton";
 import { SwarmMap } from "./SwarmMap";
 import { HospitalCard } from "./HospitalCard";
 import { STATUS_UI, directionsUrl } from "../lib/status";
 import { useInstall } from "../lib/install";
+import { EXAMPLES, STATUS_LABEL, UI, fmt } from "../lib/i18n";
+import { useTheme } from "../lib/theme";
 
-const EXAMPLES = [
-  "I need an ICU bed with a ventilator near Whitefield, my father had a heart attack",
-  "ICU bed chahiye Koramangala ke paas, jaldi",
-  "My newborn baby needs a NICU bed in HSR Layout",
-];
+
 
 export function Caller() {
   const { state: s, c } = useController();
+  const L = s.chipLang;
   const [typed, setTyped] = useState("");
   const [showType, setShowType] = useState(false);
   const [startedAt, setStartedAt] = useState<number>();
@@ -60,18 +59,18 @@ export function Caller() {
 
   return (
     <div className="flex min-h-full flex-col">
-      <Header lang={s.chipLang} onLang={c.setChipLang} testMode={s.testMode} onTest={c.toggleTestMode} interrupt={s.interruptByVoice} onInterrupt={c.toggleInterrupt} sounds={s.sounds} onSounds={c.toggleSounds} connected={s.connected} desks={s.desksOnline.length} />
+      <Header lang={L} onLang={c.setChipLang} testMode={s.testMode} onTest={c.toggleTestMode} interrupt={s.interruptByVoice} onInterrupt={c.toggleInterrupt} sounds={s.sounds} onSounds={c.toggleSounds} connected={s.connected} desks={s.desksOnline.length} />
 
       {s.emergency && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 bg-bad px-4 py-3 text-white">
-          <p className="font-semibold">Patient not breathing or unconscious? Call an ambulance first. The bed search keeps running.</p>
+          <p className="font-semibold">{UI.emergency[L]}</p>
           <div className="flex gap-2">
-            <a href="tel:108" className="rounded-lg bg-white px-4 py-2 font-bold text-bad shadow">Call 108</a>
-            <button onClick={c.dismissEmergency} className="rounded-lg border border-white/60 px-3 py-2 text-sm">Dismiss</button>
+            <a href="tel:108" className="rounded-lg bg-white px-4 py-2 font-bold text-[#c0262d] shadow">{UI.call108[L]}</a>
+            <button onClick={c.dismissEmergency} className="rounded-lg border border-white/60 px-3 py-2 text-sm">{UI.dismiss[L]}</button>
           </div>
         </div>
       )}
-      {s.error && <ErrorBar error={s.error} />}
+      {s.error && <ErrorBar error={s.error} lang={L} />}
 
       <main className={`mx-auto grid w-full max-w-[1400px] flex-1 gap-4 p-4 lg:grid-cols-[420px_1fr] ${s.phase !== "idle" ? "pb-28 lg:pb-4" : ""}`}>
         {/* ---------- Conversation column ---------- */}
@@ -80,30 +79,30 @@ export function Caller() {
             <div className="min-h-[96px]" aria-live="polite">
               <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand">
                 Swarm Caller
-                {s.demo && <span className="rounded-full bg-maybe-soft px-2 py-0.5 normal-case tracking-normal text-maybe">Guided demo · no mic needed</span>}
+                {s.demo && <span className="rounded-full bg-maybe-soft px-2 py-0.5 normal-case tracking-normal text-maybe">{UI.demoBadge[L]}</span>}
               </p>
               <p className="mt-1 text-lg font-semibold leading-snug">
-                {s.appSaid || "Say one sentence. I'll phone every nearby hospital at once and find the ICU bed."}
+                {s.appSaid || UI.intro[L]}
               </p>
               {(s.interim || s.userSaid) && (
                 <p className="mt-3 rounded-lg bg-paper px-3 py-2 text-sm text-ink-soft">
-                  <span className="font-semibold text-ink">You: </span>
+                  <span className="font-semibold text-ink">{UI.you[L]}: </span>
                   {s.micOn && s.interim ? <span className="italic">{s.interim}…</span> : `“${s.userSaid}”`}
                 </p>
               )}
             </div>
 
             <div className="mt-4 flex justify-center">
-              <MicButton micOn={s.micOn} speaking={s.speaking} onTap={c.micTap} disabled={s.error === "unsupported"} />
+              <MicButton lang={L} micOn={s.micOn} speaking={s.speaking} onTap={c.micTap} disabled={s.error === "unsupported"} />
             </div>
 
             {/* Request read-back chips */}
             {(s.draft.areaId || s.draft.bedType) && s.phase !== "idle" && (
               <div className="mt-4 flex flex-wrap justify-center gap-2 text-xs">
-                {s.draft.bedType && <Chip>{BED_LABEL[s.draft.bedType]}</Chip>}
+                {s.draft.bedType && <Chip>{BED_CHIP[s.draft.bedType][L]}</Chip>}
                 {area && <Chip>📍 {area.name}</Chip>}
                 {s.draft.condition && <Chip>{s.draft.condition}</Chip>}
-                {s.draft.patientAge && <Chip>{s.draft.patientAge} yrs</Chip>}
+                {s.draft.patientAge && <Chip>{s.draft.patientAge} {L === "hi" ? "साल" : L === "kn" ? "ವರ್ಷ" : "yrs"}</Chip>}
               </div>
             )}
 
@@ -111,15 +110,15 @@ export function Caller() {
             <div className="mt-4">
               {s.phase === "idle" && (
                 <div className="space-y-2">
-                  <button onClick={() => void c.runDemo()} className="flex w-full items-center justify-center gap-3 rounded-xl bg-ink px-4 py-3 text-white shadow hover:bg-ink/90">
+                  <button onClick={() => void c.runDemo()} className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#0f1b2d] px-4 py-3 text-white shadow ring-1 ring-white/10 hover:bg-[#1b2a40]">
                     <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15">▶</span>
                     <span className="text-left">
-                      <span className="block text-sm font-semibold">Watch the guided demo</span>
-                      <span className="block text-xs text-white/70">About a minute · sound on · no mic needed</span>
+                      <span className="block text-sm font-semibold">{UI.demoTitle[L]}</span>
+                      <span className="block text-xs text-white/70">{UI.demoSub[L]}</span>
                     </span>
                   </button>
-                  <p className="pt-2 text-center text-xs font-medium text-ink-soft">Or tap the mic and say, for example</p>
-                  {EXAMPLES.map((e) => (
+                  <p className="pt-2 text-center text-xs font-medium text-ink-soft">{UI.orSay[L]}</p>
+                  {EXAMPLES[L].map((e) => (
                     <button key={e} onClick={() => c.submitText(e)} className="block w-full rounded-lg border border-line px-3 py-2 text-left text-sm hover:border-brand hover:bg-brand-soft">
                       “{e}”
                     </button>
@@ -129,7 +128,7 @@ export function Caller() {
 
               {s.phase === "askArea" && (
                 <div>
-                  <p className="mb-2 text-center text-xs font-medium text-ink-soft">Say the area, or tap one</p>
+                  <p className="mb-2 text-center text-xs font-medium text-ink-soft">{UI.sayArea[L]}</p>
                   <div className="flex flex-wrap justify-center gap-2">
                     {(s.areaButtons.length ? s.areaButtons : AREAS).map((a) => (
                       <button key={a.id} onClick={() => c.pickArea(a.id)} className="rounded-full border border-brand px-3 py-1.5 text-sm font-medium text-brand hover:bg-brand-soft">
@@ -143,26 +142,27 @@ export function Caller() {
               {s.phase === "confirming" && (
                 <div className="flex items-center justify-center gap-3">
                   {s.countdown > 0 && (
-                    <span className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-brand text-lg font-bold text-brand" aria-label={`Calls start in ${s.countdown}`}>
+                    <span className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-brand text-lg font-bold text-brand" aria-label={`${UI.startsIn[L]} ${s.countdown}`}>
                       {s.countdown}
                     </span>
                   )}
-                  <button onClick={() => c.submitText("stop")} className="rounded-lg border border-bad px-4 py-2 text-sm font-semibold text-bad">Stop</button>
-                  <button onClick={() => c.submitText("no")} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">Change area</button>
+                  <button onClick={() => c.submitText("stop")} className="rounded-lg border border-bad px-4 py-2 text-sm font-semibold text-bad">{UI.stop[L]}</button>
+                  <button onClick={() => c.submitText("no")} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">{UI.changeArea[L]}</button>
                 </div>
               )}
 
               {s.phase === "swarming" && (
                 <div className="flex items-center justify-between rounded-lg bg-call-soft px-3 py-2 text-sm">
                   <span>
-                    <b>{replied}</b> of {calls.length} replied · <b className="text-ok">{beds}</b> bed{beds === 1 ? "" : "s"} · {elapsed}s
+                    <b>{fmt.replied(L, replied, calls.length)}</b> · <b className="text-ok">{fmt.beds(L, beds)}</b> · {elapsed}s
                   </span>
-                  <button onClick={() => c.submitText("stop")} className="rounded-md bg-white px-3 py-1 font-semibold text-bad shadow-sm">Stop</button>
+                  <button onClick={() => c.submitText("stop")} className="rounded-md bg-card px-3 py-1 font-semibold text-bad shadow-sm">{UI.stop[L]}</button>
                 </div>
               )}
 
               {(s.phase === "summary" || s.phase === "holding" || s.phase === "done") && s.summary && (
                 <Summary
+                  lang={L}
                   options={s.summary.options}
                   holdId={s.holdTarget?.hospitalId}
                   holdResult={s.holdResult?.kept}
@@ -182,7 +182,7 @@ export function Caller() {
               )}
 
               {(s.phase === "done" || s.phase === "summary") && (
-                <button onClick={c.reset} className="mt-3 w-full rounded-lg border border-line py-2 text-sm font-medium hover:bg-paper">New search</button>
+                <button onClick={c.reset} className="mt-3 w-full rounded-lg border border-line py-2 text-sm font-medium hover:bg-paper">{UI.newSearch[L]}</button>
               )}
             </div>
 
@@ -199,21 +199,21 @@ export function Caller() {
                   <input
                     value={typed}
                     onChange={(e) => setTyped(e.target.value)}
-                    placeholder="Type what you'd say…"
+                    placeholder={UI.typePlaceholder[L]}
                     aria-label="Type instead of speaking"
-                    className="min-w-0 flex-1 rounded-lg border border-line px-3 py-2 text-sm focus:border-brand focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-line bg-card px-3 py-2 text-sm focus:border-brand focus:outline-none"
                   />
-                  <button className="rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white">Send</button>
+                  <button className="rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white">{UI.send[L]}</button>
                 </form>
               ) : (
                 <button onClick={() => setShowType(true)} className="w-full text-center text-xs text-ink-soft underline">
-                  Can't speak right now? Type instead
+                  {UI.typeInstead[L]}
                 </button>
               )}
             </div>
           </div>
 
-          {s.phase === "idle" && <HowItWorks />}
+          {s.phase === "idle" && <HowItWorks lang={L} />}
         </section>
 
         {/* ---------- Swarm column ---------- */}
@@ -221,16 +221,16 @@ export function Caller() {
           <div className="relative h-[240px] overflow-hidden rounded-2xl sm:h-[300px] border border-line shadow-sm lg:h-[380px]">
             <SwarmMap areaId={s.draft.areaId} calls={s.calls} order={s.order} highlightId={s.holdTarget?.hospitalId} onPick={(id) => c.listenIn(id)} />
             {calls.length > 0 && (
-              <div className="pointer-events-none absolute left-3 top-3 z-[500] rounded-lg bg-white/95 px-3 py-2 text-xs shadow">
+              <div className="pointer-events-none absolute left-3 top-3 z-[500] rounded-lg bg-card/95 px-3 py-2 text-xs shadow">
                 <p className="font-semibold">
                   {s.phase === "holding" && s.holdTarget
-                    ? `Calling ${hospitalById(s.holdTarget.hospitalId)!.name} to hold the bed`
+                    ? fmt.holdingAt(L, hospitalById(s.holdTarget.hospitalId)!.name)
                     : busy
-                      ? `Calling ${calls.length} hospitals at once${s.wide ? " (wider area)" : ""}`
-                      : `Called ${calls.length} hospitals`}
+                      ? fmt.calling(L, calls.length)
+                      : fmt.called(L, calls.length)}
                 </p>
                 <p className="text-ink-soft">
-                  {replied} replied · {beds} bed{beds === 1 ? "" : "s"} found{elapsed ? ` · ${elapsed}s` : ""}
+                  {fmt.replied(L, replied, calls.length)} · {fmt.bedsFound(L, beds)}{elapsed ? ` · ${elapsed}s` : ""}
                 </p>
               </div>
             )}
@@ -239,36 +239,36 @@ export function Caller() {
           {calls.length > 0 ? (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {sortedCalls.map((call) => (
-                <HospitalCard key={call.hospitalId} call={call} rank={rankOf.get(call.hospitalId)} listening={s.listeningInId === call.hospitalId} onListen={() => c.listenIn(call.hospitalId)} />
+                <HospitalCard key={call.hospitalId} lang={L} call={call} rank={rankOf.get(call.hospitalId)} listening={s.listeningInId === call.hospitalId} onListen={() => c.listenIn(call.hospitalId)} />
               ))}
             </div>
           ) : (
             <div className="rounded-2xl border border-dashed border-line bg-card p-6 text-center text-sm text-ink-soft">
-              Hospital calls will appear here, live: what the AI asks, what each front desk says, and the answer it understood.
+              {UI.callsPlaceholder[L]}
             </div>
           )}
         </section>
       </main>
 
-      {s.panel === "directions" && s.panelHospitalId && <DirectionsPanel hospitalId={s.panelHospitalId} contact={s.summary?.options.find((o) => o.hospitalId === s.panelHospitalId)?.contact} onClose={c.closePanel} />}
-      {s.panel === "share" && s.summary && <SharePanel options={s.summary.options} onClose={c.closePanel} />}
+      {s.panel === "directions" && s.panelHospitalId && <DirectionsPanel lang={L} hospitalId={s.panelHospitalId} contact={s.summary?.options.find((o) => o.hospitalId === s.panelHospitalId)?.contact} onClose={c.closePanel} />}
+      {s.panel === "share" && s.summary && <SharePanel lang={L} options={s.summary.options} onClose={c.closePanel} />}
 
       {s.phase !== "idle" && (
-        <div className="fixed inset-x-0 bottom-0 z-[1500] border-t border-line bg-white/95 px-4 py-3 shadow-[0_-4px_16px_rgba(15,27,45,0.08)] backdrop-blur lg:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-[1500] border-t border-line bg-card/95 px-4 py-3 shadow-[0_-4px_16px_rgba(15,27,45,0.08)] backdrop-blur lg:hidden">
           <div className="mx-auto flex max-w-xl items-center gap-3">
-            <MicButton size="md" micOn={s.micOn} speaking={s.speaking} onTap={c.micTap} disabled={s.error === "unsupported"} compact />
+            <MicButton lang={L} size="md" micOn={s.micOn} speaking={s.speaking} onTap={c.micTap} disabled={s.error === "unsupported"} compact />
             <p className="line-clamp-2 min-w-0 flex-1 text-sm font-medium" aria-hidden>
               {s.micOn && s.interim ? <span className="italic text-ink-soft">{s.interim}…</span> : s.appSaid}
             </p>
             {s.phase === "swarming" && (
-              <button onClick={() => c.submitText("stop")} className="shrink-0 rounded-lg border border-bad px-3 py-2 text-sm font-semibold text-bad">Stop</button>
+              <button onClick={() => c.submitText("stop")} className="shrink-0 rounded-lg border border-bad px-3 py-2 text-sm font-semibold text-bad">{UI.stop[L]}</button>
             )}
           </div>
         </div>
       )}
 
       <footer className="px-4 pb-4 text-center text-xs text-ink-soft">
-        Prototype · hospitals are fictional and their phone calls are simulated · works without API keys
+        {UI.footer[L]}
       </footer>
     </div>
   );
@@ -281,20 +281,21 @@ function Chip({ children }: { children: React.ReactNode }) {
 function Header(p: { lang: Lang; onLang: (l: Lang) => void; testMode: boolean; onTest: () => void; interrupt: boolean; onInterrupt: () => void; sounds: boolean; onSounds: () => void; connected: boolean; desks: number }) {
   const [open, setOpen] = useState(false);
   const { canInstall, install } = useInstall();
+  const { theme, toggle } = useTheme();
   return (
-    <header className="sticky top-0 z-[1000] border-b border-line bg-white/90 backdrop-blur">
+    <header className="sticky top-0 z-[1000] border-b border-line bg-card/90 backdrop-blur">
       <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-3 px-4 py-3">
         <a href="/" className="flex items-center gap-2">
           <img src="/favicon.svg" alt="" className="h-8 w-8" />
           <span>
             <span className="block whitespace-nowrap font-bold leading-tight">Swarm Caller</span>
-            <span className="hidden text-xs text-ink-soft sm:block">One sentence. Every hospital. At once.</span>
+            <span className="hidden text-xs text-ink-soft sm:block">{UI.tagline[p.lang]}</span>
           </span>
         </a>
         <div className="flex items-center gap-2">
           {canInstall && (
             <button onClick={() => void install()} className="hidden rounded-lg bg-brand px-2.5 py-1.5 text-xs font-semibold text-white sm:block">
-              Install app
+              {UI.install[p.lang]}
             </button>
           )}
           <div role="radiogroup" aria-label="Speech language" className="flex rounded-full border border-line p-0.5 text-xs font-semibold">
@@ -304,14 +305,23 @@ function Header(p: { lang: Lang; onLang: (l: Lang) => void; testMode: boolean; o
               </button>
             ))}
           </div>
+          <button
+            onClick={toggle}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            title={theme === "dark" ? "Light mode" : "Dark mode"}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-line text-base"
+          >
+            {theme === "dark" ? "☀" : "☾"}
+          </button>
           <span title={p.connected ? "Connected" : "Connecting…"} className={`h-2.5 w-2.5 rounded-full ${p.connected ? "bg-ok" : "bg-maybe"}`} />
           <div className="relative">
-            <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="Settings" className="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold">
-              ⚙︎<span className="hidden sm:inline"> Settings</span>
+            <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={UI.settings[p.lang]} className="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold">
+              ⚙︎<span className="hidden sm:inline"> {UI.settings[p.lang]}</span>
             </button>
             {open && (
-              <div className="absolute right-0 mt-2 w-72 space-y-3 rounded-xl border border-line bg-white p-4 text-sm shadow-lg">
+              <div className="absolute right-0 mt-2 w-72 space-y-3 rounded-xl border border-line bg-card p-4 text-sm shadow-lg">
                 <Toggle on={p.testMode} onClick={p.onTest} title="Test Mode" desc="Fixed random seed: every run gives the same calls. Busy lines retry after 8 s." />
+                <Toggle on={theme === "dark"} onClick={toggle} title={UI.theme[p.lang]} desc="Easier on the eyes at night. Remembered on this device." />
                 <Toggle on={p.sounds} onClick={p.onSounds} title="Sounds" desc="Dial tones while calling, and a chime when a bed is found." />
                 {canInstall && (
                   <button onClick={() => void install()} className="w-full rounded-lg bg-brand px-3 py-2 text-xs font-semibold text-white">Install Swarm Caller as an app</button>
@@ -344,17 +354,40 @@ function Toggle({ on, onClick, title, desc }: { on: boolean; onClick: () => void
   );
 }
 
-function ErrorBar({ error }: { error: NonNullable<ReturnType<typeof useController>["state"]["error"]> }) {
-  const msg = {
-    unsupported: "Voice input needs Chrome or Edge. You can still type below.",
-    "mic-blocked": "Microphone is blocked. Allow it in the address bar, or type below.",
-    network: "Speech recognition lost its connection. Tap the mic to try again, or type below.",
-    server: "Can't reach the Swarm Caller server. Check it's running (npm run dev).",
-  }[error];
-  return <div className="bg-maybe-soft px-4 py-2 text-center text-sm font-medium text-maybe">{msg}</div>;
+const BED_CHIP: Record<BedType, Record<Lang, string>> = {
+  ICU: { en: "an ICU bed", hi: "ICU बेड", kn: "ICU ಬೆಡ್" },
+  ICU_VENTILATOR: { en: "an ICU bed with a ventilator", hi: "वेंटिलेटर वाला ICU बेड", kn: "ವೆಂಟಿಲೇಟರ್ ಇರುವ ICU ಬೆಡ್" },
+  NICU: { en: "a NICU bed", hi: "NICU बेड", kn: "NICU ಬೆಡ್" },
+};
+
+function ErrorBar({ error, lang }: { error: NonNullable<ReturnType<typeof useController>["state"]["error"]>; lang: Lang }) {
+  const msg: Record<typeof error, Record<Lang, string>> = {
+    unsupported: {
+      en: "Voice input needs Chrome or Edge. You can still type below.",
+      hi: "आवाज़ के लिए Chrome या Edge चाहिए। आप नीचे टाइप कर सकते हैं।",
+      kn: "ಧ್ವನಿಗೆ Chrome ಅಥವಾ Edge ಬೇಕು. ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಬಹುದು.",
+    },
+    "mic-blocked": {
+      en: "Microphone is blocked. Allow it in the address bar, or type below.",
+      hi: "माइक बंद है। एड्रेस बार में अनुमति दें, या नीचे टाइप करें।",
+      kn: "ಮೈಕ್ ನಿರ್ಬಂಧಿಸಲಾಗಿದೆ. ಅಡ್ರೆಸ್ ಬಾರ್‌ನಲ್ಲಿ ಅನುಮತಿಸಿ, ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+    },
+    network: {
+      en: "Speech recognition lost its connection. Tap the mic to try again, or type below.",
+      hi: "आवाज़ पहचान का कनेक्शन टूट गया। माइक फिर टैप करें, या नीचे टाइप करें।",
+      kn: "ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಸಂಪರ್ಕ ಕಳೆದುಕೊಂಡಿದೆ. ಮತ್ತೆ ಮೈಕ್ ಟ್ಯಾಪ್ ಮಾಡಿ, ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.",
+    },
+    server: {
+      en: "Can't reach the Swarm Caller server. If it was asleep, wait a few seconds and try again.",
+      hi: "सर्वर से जुड़ नहीं पा रहे। कुछ सेकंड रुककर फिर कोशिश करें।",
+      kn: "ಸರ್ವರ್ ತಲುಪಲಾಗುತ್ತಿಲ್ಲ. ಕೆಲವು ಸೆಕೆಂಡು ಕಾದು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    },
+  };
+  return <div className="bg-maybe-soft px-4 py-2 text-center text-sm font-medium text-maybe">{msg[error][lang]}</div>;
 }
 
 function Summary(p: {
+  lang: Lang;
   options: RankedOption[];
   holdId?: string;
   holdResult?: boolean | null;
@@ -371,12 +404,11 @@ function Summary(p: {
   onYes: () => void;
   onNo: () => void;
 }) {
+  const L = p.lang;
   return (
     <div className="space-y-2">
-      <p className="text-xs text-ink-soft">
-        {p.replied} of {p.total} hospitals answered{p.elapsed ? ` in ${p.elapsed}s` : ""}.
-      </p>
-      {p.options.length === 0 && <p className="rounded-lg bg-full-soft p-3 text-sm">No ICU beds nearby right now.</p>}
+      <p className="text-xs text-ink-soft">{fmt.answered(L, p.replied, p.total, p.elapsed)}</p>
+      {p.options.length === 0 && <p className="rounded-lg bg-full-soft p-3 text-sm">{UI.noBedsNear[L]}</p>}
       {p.options.map((o, i) => {
         const h = hospitalById(o.hospitalId)!;
         const ui = STATUS_UI[o.status];
@@ -389,59 +421,76 @@ function Summary(p: {
                   {i + 1}. {h.name}
                 </p>
                 <p className="text-xs text-ink-soft">
-                  {areaById(h.areaId)!.name} · {o.distanceKm} km · ~{o.etaMin} min
+                  {areaById(h.areaId)!.name} · {fmt.kmMin(L, o.distanceKm, o.etaMin)}
                 </p>
                 <p className="mt-1 text-sm">
-                  {o.status === "AVAILABLE" ? (o.contact ? `Bed free. Ask for ${o.contact}.` : "Bed free.") : (o.note ?? `May have a bed ${o.timeHint ?? "later"}`)}
+                  {o.status === "AVAILABLE"
+                    ? `${UI.bedFree[L]}${o.contact ? ` ${UI.askFor[L]} ${o.contact}` : ""}`
+                    : L === "en"
+                      ? (o.note ?? `May have a bed ${o.timeHint ?? "later"}`)
+                      : UI.mayLater[L]}
                 </p>
               </div>
-              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ui.cls}`}>{ui.label}</span>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ui.cls}`}>{STATUS_LABEL[o.status][L]}</span>
             </div>
             {isHold && (
               <p className={`mt-2 text-sm font-semibold ${p.holding ? "text-call" : p.holdResult ? "text-ok" : "text-bad"}`}>
-                {p.holding ? "Calling to hold the bed…" : p.holdResult ? "✓ Bed is being held for you" : p.holdResult === false ? "✕ That bed was just taken" : "Couldn't confirm. Call them directly."}
+                {p.holding ? UI.holdingNow[L] : p.holdResult ? UI.held[L] : p.holdResult === false ? UI.taken[L] : UI.unconfirmed[L]}
               </p>
             )}
             <div className="mt-2 flex gap-2">
               <button disabled={p.holding} onClick={() => p.onCall(i)} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
-                {o.status === "AVAILABLE" ? "Hold this bed" : "Call again"}
+                {o.status === "AVAILABLE" ? UI.holdBed[L] : UI.callAgain[L]}
               </button>
-              <button onClick={p.onDirections} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">Directions</button>
+              <button onClick={p.onDirections} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">
+                {UI.directions[L]}
+              </button>
             </div>
           </div>
         );
       })}
       {p.question && (
         <div className="rounded-xl border border-brand bg-brand-soft p-3 text-sm">
-          <p className="font-semibold">{p.question === "callNext" ? `Call ${p.nextName}?` : "Search a bigger area?"}</p>
+          <p className="font-semibold">{p.question === "callNext" && p.nextName ? fmt.callQ(L, p.nextName) : UI.widerQ[L]}</p>
           <div className="mt-2 flex gap-2">
-            <button onClick={p.onYes} className="rounded-md bg-brand px-4 py-1.5 font-semibold text-white">Yes</button>
-            <button onClick={p.onNo} className="rounded-md border border-line bg-white px-4 py-1.5 font-semibold">No</button>
+            <button onClick={p.onYes} className="rounded-md bg-brand px-4 py-1.5 font-semibold text-white">
+              {UI.yes[L]}
+            </button>
+            <button onClick={p.onNo} className="rounded-md border border-line bg-card px-4 py-1.5 font-semibold">
+              {UI.no[L]}
+            </button>
           </div>
         </div>
       )}
       <div className="flex gap-2">
-        <button onClick={p.onWider} className="flex-1 rounded-lg border border-line py-2 text-xs font-semibold">Search a bigger area</button>
-        <button onClick={p.onShare} className="flex-1 rounded-lg border border-line py-2 text-xs font-semibold">Share on WhatsApp</button>
+        <button onClick={p.onWider} className="flex-1 rounded-lg border border-line py-2 text-xs font-semibold">
+          {UI.wider[L]}
+        </button>
+        <button onClick={p.onShare} className="flex-1 rounded-lg border border-line py-2 text-xs font-semibold">
+          {UI.share[L]}
+        </button>
       </div>
     </div>
   );
 }
 
-function DirectionsPanel({ hospitalId, contact, onClose }: { hospitalId: string; contact?: string; onClose: () => void }) {
+function DirectionsPanel({ lang, hospitalId, contact, onClose }: { lang: Lang; hospitalId: string; contact?: string; onClose: () => void }) {
   const h = hospitalById(hospitalId)!;
+  const title = { en: `Directions to ${h.name}`, hi: `${h.name} का रास्ता`, kn: `${h.name} ಗೆ ದಾರಿ` }[lang];
   return (
-    <Modal onClose={onClose} title={`Directions to ${h.name}`}>
-      <p className="text-sm text-ink-soft">{areaById(h.areaId)!.name}, Bangalore{contact ? ` · Ask for ${contact} at emergency` : ""}</p>
+    <Modal onClose={onClose} title={title}>
+      <p className="text-sm text-ink-soft">
+        {areaById(h.areaId)!.name}, Bangalore{contact ? ` · ${UI.askFor[lang]} ${contact}` : ""}
+      </p>
       <a href={directionsUrl(h.lat, h.lng)} target="_blank" rel="noreferrer" className="mt-4 block rounded-lg bg-brand py-3 text-center font-semibold text-white">
-        Open in Google Maps ↗
+        Google Maps ↗
       </a>
-      <p className="mt-2 text-xs text-ink-soft">Demo note: this hospital is fictional; the map pin is a real Bangalore location.</p>
+      <p className="mt-2 text-xs text-ink-soft">Demo: this hospital is fictional; the map pin is a real Bangalore location.</p>
     </Modal>
   );
 }
 
-function SharePanel({ options, onClose }: { options: RankedOption[]; onClose: () => void }) {
+function SharePanel({ lang, options, onClose }: { lang: Lang; options: RankedOption[]; onClose: () => void }) {
   const text =
     "ICU bed search (Swarm Caller):\n" +
     options
@@ -451,10 +500,10 @@ function SharePanel({ options, onClose }: { options: RankedOption[]; onClose: ()
       })
       .join("\n");
   return (
-    <Modal onClose={onClose} title="Share with family">
+    <Modal onClose={onClose} title={UI.share[lang]}>
       <pre className="whitespace-pre-wrap rounded-lg bg-paper p-3 text-xs">{text}</pre>
       <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="mt-4 block rounded-lg bg-[#1f9d55] py-3 text-center font-semibold text-white">
-        Send on WhatsApp ↗
+        WhatsApp ↗
       </a>
     </Modal>
   );
@@ -467,11 +516,13 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-[2000] flex items-end justify-center bg-ink/40 p-4 sm:items-center" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="fade-in w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[2000] flex items-end justify-center bg-black/50 p-4 sm:items-center" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="fade-in w-full max-w-md rounded-2xl border border-line bg-card p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
           <h2 className="text-lg font-bold">{title}</h2>
-          <button onClick={onClose} aria-label="Close" className="rounded-md px-2 text-xl leading-none text-ink-soft hover:bg-paper">×</button>
+          <button onClick={onClose} aria-label="Close" className="rounded-md px-2 text-xl leading-none text-ink-soft hover:bg-paper">
+            ×
+          </button>
         </div>
         <div className="mt-2">{children}</div>
       </div>
@@ -479,15 +530,15 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
   );
 }
 
-function HowItWorks() {
+function HowItWorks({ lang }: { lang: Lang }) {
   const steps = [
-    ["1", "Say what you need", "In English, Hindi or Kannada, mixed is fine. Noise and accents are handled."],
-    ["2", "Every hospital, at once", "The AI phones the 12 nearest hospitals in parallel and understands each front desk."],
-    ["3", "Hear the answer", "In about 3 minutes: who has a bed, who to ask for, how far. It even calls back to hold the bed."],
+    ["1", UI.how1[lang], UI.how1d[lang]],
+    ["2", UI.how2[lang], UI.how2d[lang]],
+    ["3", UI.how3[lang], UI.how3d[lang]],
   ];
   return (
     <div className="rounded-2xl border border-line bg-card p-5 shadow-sm">
-      <h2 className="text-sm font-bold">How it works</h2>
+      <h2 className="text-sm font-bold">{UI.howTitle[lang]}</h2>
       <ol className="mt-3 space-y-3">
         {steps.map(([n, t, d]) => (
           <li key={n} className="flex gap-3">
@@ -500,10 +551,8 @@ function HowItWorks() {
         ))}
       </ol>
       <div className="mt-4 rounded-xl bg-ok-soft/60 p-3">
-        <p className="text-xs font-bold text-ok">Tested before you trust it</p>
-        <p className="mt-1 text-xs text-ink">
-          On 1,008 simulated calls it read <b>99.6%</b> of hospital replies correctly and marked <b>zero</b> beds “Available” that weren't. A shaky or unclear answer is asked again, never guessed.
-        </p>
+        <p className="text-xs font-bold text-ok">{UI.testedTitle[lang]}</p>
+        <p className="mt-1 text-xs text-ink">{UI.testedBody[lang]}</p>
       </div>
     </div>
   );
