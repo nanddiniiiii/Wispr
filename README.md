@@ -43,7 +43,15 @@ If the free map services are busy, the app falls back to built-in demo places so
 - **Listen in:** tap 🎧 on any card to hear that call. 📞 calls the real number when it's known.
 - ☾ / ☀ switches dark and light mode.
 
-## Run it locally
+## Run it with Docker (recommended)
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:3001 in Chrome or Edge. No API keys, no `.env`.
+
+## Run it locally without Docker
 
 Requires Node 20+ and Chrome or Edge for speech recognition.
 
