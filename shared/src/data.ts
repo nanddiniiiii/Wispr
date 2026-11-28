@@ -1,4 +1,16 @@
-import type { Area, Hospital } from "./types";
+import type { Area, NeedKind, Persona, Place } from "./types";
+
+interface DemoHospital {
+  id: string;
+  name: string;
+  areaId: string;
+  lat: number;
+  lng: number;
+  persona: Persona;
+  beds: NeedKind[];
+  busyness: number;
+  contacts: string[];
+}
 
 // Approximate centre coordinates of Bangalore localities.
 export const AREAS: Area[] = [
@@ -14,8 +26,8 @@ export const AREAS: Area[] = [
   { id: "ecity", name: "Electronic City", lat: 12.8452, lng: 77.6602, aliases: ["electronics city", "e city", "ecity", "electronic city", "e-city", "electronicity"] },
 ];
 
-// Fictional hospitals, placed near their area centres.
-export const HOSPITALS: Hospital[] = [
+// Fictional hospitals, used only when OpenStreetMap is unreachable (and by the offline eval).
+const DEMO_HOSPITALS: DemoHospital[] = [
   { id: "sunrise", name: "Sunrise Hospital", areaId: "whitefield", lat: 12.9741, lng: 77.7468, persona: "patient", beds: ["ICU", "ICU_VENTILATOR", "NICU"], busyness: 0.45, contacts: ["Dr. Shah", "Sister Mary"] },
   { id: "whitecross", name: "White Cross Clinic", areaId: "whitefield", lat: 12.9652, lng: 77.7552, persona: "kannada", beds: ["ICU"], busyness: 0.6, contacts: ["Dr. Kiran", "Ravi at the front desk"] },
   { id: "lakeview", name: "Lakeview Multispeciality", areaId: "marathahalli", lat: 12.9592, lng: 77.6978, persona: "chatty", beds: ["ICU", "ICU_VENTILATOR"], busyness: 0.55, contacts: ["Dr. Rao", "Sister Anita"] },
@@ -39,4 +51,59 @@ export const HOSPITALS: Hospital[] = [
 ];
 
 export const areaById = (id: string) => AREAS.find((a) => a.id === id);
-export const hospitalById = (id: string) => HOSPITALS.find((h) => h.id === id);
+
+const DEMO_PHARMACIES: [string, string, number, number][] = [
+  ["CityMed Pharmacy", "whitefield", 12.9712, 77.7489],
+  ["HealthPlus Chemists", "koramangala", 12.9338, 77.6262],
+  ["Lifeline Pharmacy", "jayanagar", 12.9263, 77.5922],
+  ["Care & Cure Medicals", "indiranagar", 12.9772, 77.6425],
+  ["Sanjeevini Medicals", "hebbal", 13.0347, 77.5988],
+  ["24x7 MedPoint", "ecity", 12.8466, 77.6588],
+];
+const DEMO_BLOOD_BANKS: [string, string, number, number][] = [
+  ["Rotary Blood Bank", "jayanagar", 12.9238, 77.5951],
+  ["Lifeblood Centre", "marathahalli", 12.9556, 77.7031],
+];
+
+/** Built-in demo places (fictional names, real Bangalore locations). */
+export const DEMO_PLACES: Place[] = [
+  ...DEMO_HOSPITALS.map((h, i): Place => ({
+    id: `demo-${h.id}`,
+    name: h.name,
+    kind: "hospital",
+    lat: h.lat,
+    lng: h.lng,
+    area: areaById(h.areaId)!.name,
+    persona: h.persona,
+    offers: [...h.beds, "ER", "OXYGEN", "MEDICINE", ...(i % 3 === 0 ? (["BLOOD"] as NeedKind[]) : [])],
+    busyness: h.busyness,
+    contacts: h.contacts,
+    real: false,
+  })),
+  ...DEMO_PHARMACIES.map(([name, areaId, lat, lng], i): Place => ({
+    id: `demo-ph-${i}`,
+    name,
+    kind: "pharmacy",
+    lat,
+    lng,
+    area: areaById(areaId)!.name,
+    persona: (["brisk", "hindi", "kannada"] as Persona[])[i % 3],
+    offers: i % 2 === 0 ? ["MEDICINE", "OXYGEN"] : ["MEDICINE"],
+    busyness: 0.4,
+    contacts: ["the pharmacist", "Suresh at the counter"],
+    real: false,
+  })),
+  ...DEMO_BLOOD_BANKS.map(([name, areaId, lat, lng], i): Place => ({
+    id: `demo-bb-${i}`,
+    name,
+    kind: "blood_bank",
+    lat,
+    lng,
+    area: areaById(areaId)!.name,
+    persona: "patient",
+    offers: ["BLOOD"],
+    busyness: 0.45,
+    contacts: ["Dr. Kumar", "the lab technician"],
+    real: false,
+  })),
+];

@@ -1,11 +1,11 @@
-import type { CallState, Hospital, Lang, SwarmRequest, TranscriptLine } from "@swarm/shared";
+import type { CallState, Lang, Place, SwarmRequest, TranscriptLine } from "@swarm/shared";
 import type { Receptionist, Reply } from "../sim/receptionist";
 import type { Classification, Expect } from "../classify/classifier";
 import { detectLang } from "../nlu/extract";
 import { agentSays, type AgentLine } from "./agentLines";
 
 export interface Classifier {
-  classify(text: string, confidence: number, ctx: { expect: Expect; bedType: SwarmRequest["bedType"] }): Promise<Classification>;
+  classify(text: string, confidence: number, ctx: { expect: Expect; need: SwarmRequest["need"] }): Promise<Classification>;
 }
 
 export interface Timing {
@@ -28,16 +28,16 @@ export class CallSession {
   private cancelled = false;
 
   constructor(
-    readonly hospital: Hospital,
+    readonly hospital: Place,
     private request: SwarmRequest,
     readonly receptionist: Receptionist,
     private classifier: Classifier,
     private timing: Timing,
     private onUpdate: (s: CallState) => void,
     private rng: () => number,
-    base: { distanceKm: number; etaMin: number; human?: boolean },
+    base: { distanceKm: number; etaMin: number; byRoad: boolean; human?: boolean },
   ) {
-    this.state = { hospitalId: hospital.id, status: "QUEUED", transcript: [], ...base };
+    this.state = { placeId: hospital.id, place: hospital, status: "QUEUED", transcript: [], ...base };
   }
 
   cancel() {
@@ -74,7 +74,8 @@ export class CallSession {
 
   private async agent(line: AgentLine) {
     const text = agentSays(line, this.lang, {
-      bed: this.request.bedType,
+      need: this.request.need,
+      detail: this.request.needDetail,
       age: this.request.patientAge,
       condition: this.request.condition,
       eta: this.state.etaMin,
@@ -98,7 +99,7 @@ export class CallSession {
   }
 
   private classify(reply: Reply, expect: Expect) {
-    return this.classifier.classify(reply.text, reply.confidence, { expect, bedType: this.request.bedType });
+    return this.classifier.classify(reply.text, reply.confidence, { expect, need: this.request.need });
   }
 
   async run(): Promise<CallState> {
@@ -122,7 +123,7 @@ export class CallSession {
             reply = await this.hear({ type: "AFTER_HOLD" });
             continue;
           case "TRANSFER":
-            this.line("system", "Transferring to the ICU desk…");
+            this.line("system", "Transferring…");
             await this.wait(this.jitter(1500, 3000));
             reply = await this.hear({ type: "AFTER_HOLD" });
             continue;
@@ -204,9 +205,9 @@ export class CallSession {
   /** Second call: tell the hospital the patient is coming and ask them to keep the bed. */
   async holdBed(): Promise<{ kept: boolean | null; transcript: TranscriptLine[] }> {
     const start = this.state.transcript.length;
-    this.line("system", "Calling again to hold the bed…");
+    this.line("system", "Calling again to hold it…");
     await this.wait(this.jitter(1500, 3000));
-    await this.agent("holdBed");
+    await this.agent("hold");
     const reply = await this.hear({ type: "HOLD_BED" });
     const c = await this.classify(reply, "HOLD_BED");
     const kept = c.intent === "AVAILABLE" ? true : c.intent === "FULL" ? false : null;

@@ -1,20 +1,22 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
-import { AREAS, HOSPITALS, areaById, hospitalById, type CallState } from "@swarm/shared";
+import { AREAS, type CallState, type Origin } from "@swarm/shared";
 import { STATUS_UI, isLive } from "../lib/status";
 
 interface Props {
-  areaId?: string;
+  origin?: Origin;
   calls: Record<string, CallState>;
   order: string[];
   highlightId?: string;
-  onPick?: (hospitalId: string) => void;
+  /** Real road route to the highlighted place. */
+  route?: [number, number][];
+  onPick?: (placeId: string) => void;
 }
 
-const BANGALORE: L.LatLngExpression = [12.955, 77.66];
+const BANGALORE: L.LatLngExpression = [12.97, 77.6];
 
-/** Live map: you in the middle, a line to every hospital being called, coloured by status. */
-export function SwarmMap({ areaId, calls, order, highlightId, onPick }: Props) {
+/** Live map: you in the middle, a line to every place being called, coloured by status, and the road route to the chosen one. */
+export function SwarmMap({ origin, calls, order, highlightId, route, onPick }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map>();
   const layer = useRef<L.LayerGroup>();
@@ -31,7 +33,6 @@ export function SwarmMap({ areaId, calls, order, highlightId, onPick }: Props) {
     L.control.zoom({ position: "bottomright" }).addTo(m);
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
-    // Keep tiles filling the box when the layout changes size.
     const ro = new ResizeObserver(() => m.invalidateSize());
     ro.observe(el.current);
     return () => {
@@ -46,59 +47,64 @@ export function SwarmMap({ areaId, calls, order, highlightId, onPick }: Props) {
     const g = layer.current;
     if (!m || !g) return;
     g.clearLayers();
-    const area = areaId ? areaById(areaId) : undefined;
 
-    // Idle: show every hospital faintly.
+    const you = origin
+      ? L.marker([origin.lat, origin.lng], { icon: L.divIcon({ className: "", html: '<div class="you-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), zIndexOffset: 1000 }).bindTooltip(origin.label, {
+          direction: "bottom",
+        })
+      : undefined;
+
+    // Before a search: a few area names for orientation.
     if (!order.length) {
-      for (const h of HOSPITALS) {
-        L.circleMarker([h.lat, h.lng], { radius: 5, color: "#94a3b8", weight: 1, fillColor: "#cbd5e1", fillOpacity: 0.9 })
-          .bindTooltip(h.name)
-          .addTo(g);
-      }
       for (const a of AREAS) {
         L.marker([a.lat, a.lng], {
-          icon: L.divIcon({ className: "", html: `<span style="font:600 11px Inter;color:#4a5568;white-space:nowrap;text-shadow:0 0 3px #fff">${a.name}</span>`, iconAnchor: [20, -6] }),
+          icon: L.divIcon({ className: "", html: `<span class="map-label">${a.name}</span>`, iconAnchor: [20, -6] }),
           interactive: false,
         }).addTo(g);
       }
-      if (area) m.flyTo([area.lat, area.lng], 12, { duration: 0.8 });
+      if (you) {
+        you.addTo(g);
+        m.flyTo([origin!.lat, origin!.lng], 14, { duration: 0.8 });
+      }
       return;
     }
 
-    const pts: L.LatLngExpression[] = [];
-    if (area) pts.push([area.lat, area.lng]);
+    const pts: L.LatLngTuple[] = origin ? [[origin.lat, origin.lng]] : [];
     for (const id of order) {
-      const h = hospitalById(id)!;
       const call = calls[id];
-      const ui = STATUS_UI[call?.status ?? "QUEUED"];
-      const live = call && isLive(call.status);
-      pts.push([h.lat, h.lng]);
-      if (area) {
+      if (!call) continue;
+      const p = call.place;
+      const ui = STATUS_UI[call.status];
+      const live = isLive(call.status);
+      pts.push([p.lat, p.lng]);
+      const routed = id === highlightId && route?.length;
+      if (origin && !routed) {
         L.polyline(
           [
-            [area.lat, area.lng],
-            [h.lat, h.lng],
+            [origin.lat, origin.lng],
+            [p.lat, p.lng],
           ],
-          { color: ui.color, weight: live ? 2.5 : 2, opacity: live ? 0.9 : call?.status === "FULL" || call?.status === "CANCELLED" ? 0.25 : 0.7, className: live ? "call-line-active" : "" },
+          { color: ui.color, weight: live ? 2.5 : 2, opacity: live ? 0.9 : call.status === "FULL" || call.status === "CANCELLED" ? 0.25 : 0.7, className: live ? "call-line-active" : "" },
         ).addTo(g);
       }
-      const big = call?.status === "AVAILABLE" || id === highlightId;
-      L.circleMarker([h.lat, h.lng], { radius: big ? 10 : 7, color: "#fff", weight: 2, fillColor: ui.color, fillOpacity: 1 })
-        .bindTooltip(`${h.name}: ${ui.label}`, { direction: "top" })
+      const big = call.status === "AVAILABLE" || id === highlightId;
+      L.circleMarker([p.lat, p.lng], { radius: big ? 10 : 7, color: "#fff", weight: 2, fillColor: ui.color, fillOpacity: 1 })
+        .bindTooltip(`${p.name}: ${ui.label}`, { direction: "top" })
         .on("click", () => onPick?.(id))
         .addTo(g);
     }
-    if (area) {
-      L.marker([area.lat, area.lng], { icon: L.divIcon({ className: "", html: '<div class="you-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) })
-        .bindTooltip("You", { direction: "bottom" })
-        .addTo(g);
+    if (route?.length) {
+      L.polyline(route, { color: "#0b6e6e", weight: 7, opacity: 0.25 }).addTo(g);
+      L.polyline(route, { color: "#0b6e6e", weight: 4, opacity: 0.95 }).addTo(g);
     }
-    const key = `${areaId}:${order.join(",")}`;
+    you?.addTo(g);
+    const key = `${origin?.lat}:${order.join(",")}:${route ? highlightId : ""}`;
     if (key !== lastFitKey.current && pts.length > 1) {
       lastFitKey.current = key;
-      m.flyToBounds(L.latLngBounds(pts as L.LatLngTuple[]), { padding: [36, 36], duration: 0.9, maxZoom: 13 });
+      const bounds = route?.length ? L.latLngBounds(route) : L.latLngBounds(pts);
+      m.flyToBounds(bounds, { padding: [36, 36], duration: 0.9, maxZoom: 15 });
     }
-  }, [areaId, calls, order, highlightId, onPick]);
+  }, [origin, calls, order, highlightId, route, onPick]);
 
-  return <div ref={el} className="h-full w-full" role="img" aria-label="Map of hospitals being called" />;
+  return <div ref={el} className="h-full w-full" role="img" aria-label="Map of places being called" />;
 }

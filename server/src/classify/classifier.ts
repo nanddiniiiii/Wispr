@@ -1,4 +1,4 @@
-import type { BedType } from "@swarm/shared";
+import type { NeedKind } from "@swarm/shared";
 import { toLatin } from "../nlu/translit";
 
 /**
@@ -33,21 +33,21 @@ export interface Classification {
 const NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ek: 1, do: 2, teen: 3, char: 4, ondu: 1, eradu: 2, mooru: 3, naalku: 4 };
 
 const NEG_PHRASES =
-  /\b(not available|unavailable|no beds?|no icu|no nicu|no vacancy|no space|packed|nothing free|not free|fully occupied|occupied|all full|completely full|is full|are full|full aagide|full hai|nahi hai|nahin hai|khaali nahi|jagah nahi|illa|bed illa|not right now|not now|not yet|no, full|full|got taken|taken|given to another|chala gaya|de diya|hogide|not possible)\b/g;
+  /\b(not available|unavailable|no beds?|no icu|no nicu|no vacancy|no space|packed|nothing free|not free|fully occupied|occupied|all full|completely full|is full|are full|full aagide|full hai|nahi hai|nahin hai|khaali nahi|jagah nahi|illa|bed illa|not right now|not now|not yet|no, full|full|got taken|taken|given to another|chala gaya|de diya|hogide|not possible|out of stock|no stock|stock mein nahi|stock nahi|stock illa|khatam|mugidide|finished|don t have|dont have|do not have|nothing)\b/g;
 /** Small words that undo a "yes": "Available? No, sorry." */
 const WEAK_NEG = /\b(no|nope|not|sorry|nahi|nahin|but)\b/;
-/** Clear signs a bed is free (a bare "yes" is not enough unless we asked a yes/no question). */
+/** Clear signs it is available (a bare "yes" is not enough unless we asked a yes/no question). */
 const POS =
-  /\b(available|free|vacant|khaali hai|khali hai|ide|we have (one|a|an|exactly one|1)|there is one|one .{0,25}(bed|icu).{0,12}(hai|ide|free|available|vacant)|we ve got|we have got|got (one|a) .{0,20}bed|bed open|send the patient|send him|send her|come quickly|bring the patient|aa jaiye|banni|reserved|hold it|keep the bed|rakh rahe|hold kar diya|hold maadtivi|reserve maadidivi)\b/;
+  /\b(available|free|vacant|khaali hai|khali hai|ide|we have (one|a|an|exactly one|1)|there is one|one .{0,25}(bed|icu).{0,12}(hai|ide|free|available|vacant)|we ve got|we have got|got (one|a) .{0,20}bed|bed open|send the patient|send him|send her|come quickly|bring the patient|aa jaiye|banni|reserved|hold it|keep the bed|keep it|we will keep|in stock|stock mein hai|stock ide|available hai|is there|it s there|collect it|le jaiye|tagondu|rakh rahe|hold kar diya|hold maadtivi|reserve maadidivi)\b/;
 const YES_WORD = /^(yes|yeah|haan|haa|haudu|ji haan)\b/;
 const TIME = /\b(\d+|one|two|three|four|five|six|ek|do|teen|char|ondu|eradu|mooru|naalku)\s*(hours?|hrs?|ghante|ghanta|gante)\b/;
 const LATER = /\b(later|tonight|evening|by evening|call back|discharge|discharged|maybe|might|may free|baad|aamele|nodona|sanje|shaam|try again|pakka nahi|not sure|gottilla)\b/;
-const OTHER_BED = /\b(different one|different bed|hdu|general ward|ward bed|adult icu|without ventilator|no ventilator|ventilator nahi|ventilator illa|ventilator khaali nahi|only a normal icu|normal icu|sirf icu|icu maatra|maatra ide|sirf hdu|doosra bed|bere bed)\b/;
+const OTHER_BED = /\b(different one|different bed|hdu|general ward|ward bed|adult icu|without ventilator|no ventilator|ventilator nahi|ventilator illa|ventilator khaali nahi|only a normal icu|normal icu|sirf icu|icu maatra|maatra ide|sirf hdu|doosra bed|bere bed|concentrator|portable cylinder|only platelets|different group|doosra group|bere group|substitute|different strength|observation bed|bere maatra|sirf doosra)\b/;
 const HOLD = /\b(hold|one minute|ek minute|1 minute|ondu nimisha|wait|line pe rahiye|let me check|check maadteeni|check karti)\b/;
-const TRANSFER = /\b(transfer|put you through|connecting you|connect karti|connect maadteeni|desk ge|desk pe)\b/;
+const TRANSFER = /\b(transfer|put you through|connecting you|right desk|sahi desk|sari desk|connect karti|connect maadteeni|desk ge|desk pe)\b/;
 const QUESTION_AGE = /\b(age|how old|umar|eshtu)\b/;
 const QUESTION_INS = /\b(insurance|cash|payment)\b/;
-const GREETING = /\b(hello|haan|yes|tell me|boliye|heli|go ahead|icu desk here|icu here|maatadtidini|bol rahe)\b/;
+const GREETING = /\b(hello|haan|yes|tell me|boliye|heli|go ahead|icu desk here|icu here|in charge here|maatadtidini|bol rahe)\b/;
 
 function findContact(raw: string): string | undefined {
   const m = raw.match(/\b(Dr\.?|Doctor|Sister)\s+([A-Z][a-z]+)/);
@@ -63,7 +63,7 @@ function hoursOf(t: string): number | undefined {
   return Number(m[1]) || NUM[m[1]];
 }
 
-export function classifyRules(spoken: string, confidence: number, ctx: { expect: Expect; bedType: BedType }): Classification {
+export function classifyRules(spoken: string, confidence: number, ctx: { expect: Expect; need: NeedKind }): Classification {
   // A real front desk answering in Hindi/Kannada script (desk mode) becomes Latin first.
   const raw = toLatin(spoken);
   const text = raw.replace(/…/g, " ").toLowerCase().replace(/[^\p{L}\p{N}\s?.]/gu, " ").replace(/\s+/g, " ").trim();
@@ -83,7 +83,7 @@ export function classifyRules(spoken: string, confidence: number, ctx: { expect:
   // Weak negatives only count against an otherwise positive reply (not in "no ventilator" style answers).
   const neg = negHits.length > 0 || (pos && WEAK_NEG.test(textNoNeg));
   const time = TIME.test(text) || LATER.test(text);
-  const otherBed = OTHER_BED.test(text) || (ctx.bedType === "ICU_VENTILATOR" && /\bventilator\b/.test(text) && neg && /\bicu\b/.test(text));
+  const otherBed = OTHER_BED.test(text) || (ctx.need === "ICU_VENTILATOR" && /\bventilator\b/.test(text) && neg && /\bicu\b/.test(text));
   const isQuestion = raw.trim().endsWith("?") || /\b(kya|eshtu|ideya|enaaytu)\b/.test(text) && raw.includes("?");
 
   if (ctx.expect === "HOLD_BED") {
@@ -114,7 +114,7 @@ export function classifyRules(spoken: string, confidence: number, ctx: { expect:
     return {
       intent: "MAYBE",
       hours,
-      note: hours ? `May have a bed in about ${hours} hour${hours > 1 ? "s" : ""}` : "May have a bed later",
+      note: hours ? `May have it in about ${hours} hour${hours > 1 ? "s" : ""}` : "May have it later",
       certainty: shaky ? 0.5 : 0.8,
       source: "rules",
     };
@@ -141,5 +141,12 @@ function describeOtherBed(t: string): string {
   if (/general ward|ward bed/.test(t)) return "Only a general ward bed free";
   if (/adult icu/.test(t)) return "Only an adult ICU bed free";
   if (/ventilator/.test(t)) return "ICU bed free, but no ventilator";
-  return "A different bed type is free";
+  if (/observation/.test(t)) return "Only an observation bed free";
+  if (/concentrator/.test(t)) return "Only an oxygen concentrator, no cylinder";
+  if (/portable/.test(t)) return "Only a small portable cylinder";
+  if (/platelet/.test(t)) return "Only platelets, no whole blood";
+  if (/group/.test(t)) return "Has a different blood group";
+  if (/substitute|brand/.test(t)) return "Has a substitute brand";
+  if (/strength/.test(t)) return "Has a different strength";
+  return "Has something similar, not exactly this";
 }

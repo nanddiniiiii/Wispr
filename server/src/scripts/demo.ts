@@ -1,57 +1,60 @@
 /**
- * npm run demo:cli -- "I need an ICU bed with a ventilator near Whitefield, my father had a heart attack"
- * Runs one swarm in the terminal (no browser needed) so you can watch the calls happen.
+ * npm run demo:cli -- "I need an ICU bed near Malleshwaram, my father had a heart attack"
+ * Runs one search in the terminal (no browser needed): finds real places on OpenStreetMap,
+ * gets road distances, and runs the parallel calls (simulated front desks).
  */
-import { hospitalById, type CallState } from "@swarm/shared";
+import type { CallState } from "@swarm/shared";
 import { Swarm } from "../calls/swarm";
 import { rulesClassifier } from "../classify";
+import { geocode } from "../geo/osm";
+import { planCalls } from "../geo/places";
+import { areaById } from "@swarm/shared";
 import { understandRules } from "../nlu/extract";
 
-const text = process.argv.slice(2).join(" ") || "I need an ICU bed with a ventilator near Whitefield, my father had a heart attack";
+const text = process.argv.slice(2).join(" ") || "I need an ICU bed with a ventilator near Malleshwaram, my father had a heart attack";
 const seedArg = process.env.SEED ? Number(process.env.SEED) : undefined;
 
 const u = understandRules(text, 0.9);
 console.log(`\nYou said: "${text}"`);
-console.log(`Understood: bed=${u.bedType ?? "ICU (default)"} area=${u.areaId ?? "?"} condition=${u.condition ?? "-"} lang=${u.lang}\n`);
-if (!u.areaId) {
-  console.log("Which area are you in? (no area found)");
+console.log(`Understood: need=${u.need ?? "ER (default)"}${u.needDetail ? ` (${u.needDetail})` : ""} area=${u.areaId ?? u.placeText ?? "?"} condition=${u.condition ?? "-"} lang=${u.lang}\n`);
+
+const known = u.areaId ? areaById(u.areaId) : undefined;
+const origin = known ? { lat: known.lat, lng: known.lng, label: known.name } : u.placeText ? await geocode(`${u.placeText}, Bengaluru`) : null;
+if (!origin) {
+  console.log("Which area are you in? (no place found)");
   process.exit(0);
 }
+const need = u.need ?? "ER";
+const { calls: planned, source } = await planCalls(need, origin);
+console.log(`Searching near ${origin.label} (${origin.lat.toFixed(4)}, ${origin.lng.toFixed(4)}): ${planned.length} ${source === "osm" ? "real places from OpenStreetMap" : "demo places"}\n`);
 
 const shown = new Map<string, number>();
 const colour = (s: string) =>
   s === "AVAILABLE" ? `\x1b[32m${s}\x1b[0m` : s === "MAYBE" ? `\x1b[33m${s}\x1b[0m` : s === "FULL" ? `\x1b[90m${s}\x1b[0m` : s === "NO_ANSWER" ? `\x1b[31m${s}\x1b[0m` : s;
 
 const swarm = new Swarm(
-  { bedType: u.bedType ?? "ICU", areaId: u.areaId, condition: u.condition, patientAge: u.patientAge, lang: u.lang, seed: seedArg },
+  { need, needDetail: u.needDetail, origin, condition: u.condition, patientAge: u.patientAge, lang: u.lang, seed: seedArg },
+  planned,
   rulesClassifier,
   { speed: 0.25, retryWaitMs: 8000 },
   {
     onUpdate(c: CallState) {
-      const name = hospitalById(c.hospitalId)!.name.padEnd(26);
-      const from = shown.get(c.hospitalId) ?? 0;
+      const name = c.place.name.slice(0, 28).padEnd(28);
+      const from = shown.get(c.placeId) ?? 0;
       for (const l of c.transcript.slice(from)) console.log(`  ${name} ${l.speaker.padEnd(8)} ${l.text}`);
-      shown.set(c.hospitalId, c.transcript.length);
+      shown.set(c.placeId, c.transcript.length);
       if (["AVAILABLE", "MAYBE", "FULL", "NO_ANSWER"].includes(c.status)) console.log(`  ${name} => ${colour(c.status)}${c.note ? ` (${c.note})` : ""}`);
     },
-    onFirstBed(id) {
-      console.log(`\n  >>> Found one bed already (${hospitalById(id)!.name}), still checking others.\n`);
+    onFirstBed(id: string) {
+      console.log(`\n  >>> Found one already (${planned.find((p) => p.place.id === id)?.place.name}), still checking others.\n`);
     },
     onDone() {},
   },
 );
 
 const summary = await swarm.run();
-console.log(`\n${summary.replied} of ${summary.total} hospitals replied. Top options:`);
+console.log(`\n${summary.replied} of ${summary.total} replied. Top options:`);
 summary.options.forEach((o, i) => {
-  const h = hospitalById(o.hospitalId)!;
-  console.log(`  ${i + 1}. ${h.name}, ${o.distanceKm} km, ${colour(o.status)}${o.contact ? `, ask for ${o.contact}` : ""}${o.note ? `, ${o.note}` : ""}`);
+  console.log(`  ${i + 1}. ${o.place.name} (${o.place.area}), ${o.distanceKm} km / ~${o.etaMin} min by road, ${colour(o.status)}${o.contact ? `, ask for ${o.contact}` : ""}${o.place.phone ? `, phone ${o.place.phone}` : ""}`);
 });
-if (!summary.options.length) console.log("  No ICU beds nearby. Search a bigger area?");
-const first = summary.options.find((o) => o.status === "AVAILABLE");
-if (first) {
-  const res = await swarm.session(first.hospitalId)!.holdBed();
-  console.log(`\nHolding the bed at ${hospitalById(first.hospitalId)!.name}:`);
-  for (const l of res.transcript) console.log(`  ${l.speaker.padEnd(8)} ${l.text}`);
-  console.log(res.kept ? "  => Bed is being kept." : res.kept === false ? "  => Bed is gone. Offer the next option." : "  => Couldn't confirm.");
-}
+if (!summary.options.length) console.log("  Nothing nearby. Search a bigger area?");

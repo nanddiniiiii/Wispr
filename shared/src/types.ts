@@ -1,12 +1,10 @@
 // Types shared by the server and the browser client.
 
-export type BedType = "ICU" | "ICU_VENTILATOR" | "NICU";
+/** What the family needs. Beds come from hospitals; stock items also from pharmacies and blood banks. */
+export type NeedKind = "ICU" | "ICU_VENTILATOR" | "NICU" | "ER" | "OXYGEN" | "BLOOD" | "MEDICINE";
 
-export const BED_LABEL: Record<BedType, string> = {
-  ICU: "an ICU bed",
-  ICU_VENTILATOR: "an ICU bed with a ventilator",
-  NICU: "a NICU bed",
-};
+export const BED_NEEDS: NeedKind[] = ["ICU", "ICU_VENTILATOR", "NICU", "ER"];
+export const isBedNeed = (n: NeedKind) => BED_NEEDS.includes(n);
 
 export type Lang = "en" | "hi" | "kn";
 
@@ -21,21 +19,37 @@ export interface Area {
   aliases: string[];
 }
 
-export interface Hospital {
+export type PlaceKind = "hospital" | "pharmacy" | "blood_bank";
+
+/** A hospital, pharmacy or blood bank that gets called. Real ones come from OpenStreetMap. */
+export interface Place {
   id: string;
   name: string;
-  areaId: string;
+  kind: PlaceKind;
   lat: number;
   lng: number;
+  /** Locality, e.g. "Malleshwaram". */
+  area: string;
+  /** Real phone number from OpenStreetMap, when known. */
+  phone?: string;
   persona: Persona;
-  beds: BedType[];
-  /** 0..1: how often this hospital tends to be full. Shapes, but never fixes, outcomes. */
+  offers: NeedKind[];
+  /** 0..1: how often it tends to be full / out of stock. Shapes, but never fixes, outcomes. */
   busyness: number;
   /** Names the front desk may give as a contact. */
   contacts: string[];
+  /** true = a real place from OpenStreetMap; false = built-in demo place. */
+  real: boolean;
 }
 
-/** Final status shown on a hospital card. */
+/** Where the search is centred. */
+export interface Origin {
+  lat: number;
+  lng: number;
+  label: string;
+}
+
+/** Final status shown on a place card. */
 export type CallStatus =
   | "QUEUED"
   | "DIALING"
@@ -62,19 +76,22 @@ export interface TranscriptLine {
 }
 
 export interface SwarmRequest {
-  bedType: BedType;
-  areaId: string;
+  need: NeedKind;
+  /** Blood group ("O negative") or medicine name ("adrenaline"). */
+  needDetail?: string;
+  origin: Origin;
   condition?: string;
   patientAge?: number;
   lang: Lang;
-  /** Search all hospitals instead of the nearest ones. */
+  /** Search a bigger radius. */
   wide?: boolean;
   /** Fixed seed for repeatable runs (Test Mode). */
   seed?: number;
 }
 
 export interface CallState {
-  hospitalId: string;
+  placeId: string;
+  place: Place;
   status: CallStatus;
   transcript: TranscriptLine[];
   contact?: string;
@@ -83,12 +100,15 @@ export interface CallState {
   timeHint?: string;
   distanceKm: number;
   etaMin: number;
-  /** Was this hospital answered by a human at a desk page? */
+  /** true when distance/time come from real road routing. */
+  byRoad: boolean;
+  /** Was this place answered by a human at a desk page? */
   human?: boolean;
 }
 
 export interface RankedOption {
-  hospitalId: string;
+  placeId: string;
+  place: Place;
   status: CallStatus;
   distanceKm: number;
   etaMin: number;
@@ -104,26 +124,33 @@ export interface SwarmSummary {
   total: number;
 }
 
+export interface LocateResult {
+  origin?: Origin;
+  /** Close matches when nothing was found. */
+  suggestions: { id: string; name: string }[];
+}
+
 // ---- Socket events ----
 
 export interface ServerToClient {
-  "swarm:started": (p: { swarmId: string; request: SwarmRequest; calls: CallState[] }) => void;
+  "swarm:started": (p: { swarmId: string; request: SwarmRequest; calls: CallState[]; source: "osm" | "demo" }) => void;
+  "swarm:failed": (p: { reason: string }) => void;
   "call:update": (p: { swarmId: string; call: CallState }) => void;
-  "swarm:firstBed": (p: { swarmId: string; hospitalId: string }) => void;
+  "swarm:firstBed": (p: { swarmId: string; placeId: string }) => void;
   "swarm:done": (p: SwarmSummary) => void;
-  "hold:result": (p: { swarmId: string; hospitalId: string; kept: boolean | null; transcript: TranscriptLine[] }) => void;
-  // Desk (human receptionist) events
-  "desk:ring": (p: { swarmId: string; hospitalId: string; question: string }) => void;
-  "desk:say": (p: { swarmId: string; hospitalId: string; text: string }) => void;
-  "desk:hangup": (p: { swarmId: string; hospitalId: string }) => void;
-  "desks:online": (p: { hospitalIds: string[] }) => void;
+  "hold:result": (p: { swarmId: string; placeId: string; kept: boolean | null; transcript: TranscriptLine[] }) => void;
+  // Desk (a human playing a front desk)
+  "desk:ring": (p: { swarmId: string; placeId: string; placeName: string; needText: string }) => void;
+  "desk:say": (p: { swarmId: string; placeId: string; text: string }) => void;
+  "desk:hangup": (p: { swarmId: string; placeId: string }) => void;
+  "desks:online": (p: { count: number }) => void;
 }
 
 export interface ClientToServer {
   "swarm:start": (req: SwarmRequest) => void;
   "swarm:stop": (p: { swarmId: string }) => void;
-  "hold:request": (p: { swarmId: string; hospitalId: string }) => void;
-  "desk:join": (p: { hospitalId: string }) => void;
-  "desk:leave": (p: { hospitalId: string }) => void;
-  "desk:reply": (p: { swarmId: string; hospitalId: string; text: string; confidence?: number }) => void;
+  "hold:request": (p: { swarmId: string; placeId: string }) => void;
+  "desk:join": () => void;
+  "desk:leave": () => void;
+  "desk:reply": (p: { swarmId: string; placeId: string; text: string; confidence?: number }) => void;
 }

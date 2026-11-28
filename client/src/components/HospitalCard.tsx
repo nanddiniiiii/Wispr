@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { areaById, hospitalById, type CallState, type Lang } from "@swarm/shared";
+import type { CallState, Lang } from "@swarm/shared";
 import { STATUS_LABEL, UI, fmt } from "../lib/i18n";
 import { STATUS_UI, isLive } from "../lib/status";
 
@@ -12,7 +12,7 @@ interface Props {
 }
 
 export function HospitalCard({ call, listening, onListen, rank, lang }: Props) {
-  const h = hospitalById(call.hospitalId)!;
+  const h = call.place;
   const ui = STATUS_UI[call.status];
   const live = isLive(call.status);
   const scroller = useRef<HTMLDivElement>(null);
@@ -30,12 +30,14 @@ export function HospitalCard({ call, listening, onListen, rank, lang }: Props) {
     >
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="truncate text-sm font-semibold">
+          <h3 className="truncate text-sm font-semibold" title={h.name}>
             {rank !== undefined && <span className="mr-1 text-ok">#{rank + 1}</span>}
+            <span aria-hidden className="mr-1">{h.kind === "pharmacy" ? "💊" : h.kind === "blood_bank" ? "🩸" : "🏥"}</span>
             {h.name}
           </h3>
           <p className="text-xs text-ink-soft">
-            {areaById(h.areaId)!.name} · {fmt.kmMin(lang, call.distanceKm, call.etaMin)}
+            {h.area} · {fmt.kmMin(lang, call.distanceKm, call.etaMin)}
+            {call.byRoad && <span title="Real road distance and drive time"> 🛣</span>}
             {call.human && <span className="ml-1 rounded bg-brand-soft px-1 font-medium text-brand">{UI.livePerson[lang]}</span>}
           </p>
         </div>
@@ -65,9 +67,14 @@ export function HospitalCard({ call, listening, onListen, rank, lang }: Props) {
           {call.status === "AVAILABLE" && call.contact ? (
             <span className="font-medium text-ok">{UI.askFor[lang]} {call.contact}</span>
           ) : (
-            call.note ?? (call.timeHint ? `May have a bed ${call.timeHint}` : "")
+            call.note ?? (call.timeHint ? `May have it ${call.timeHint}` : "")
           )}
         </p>
+        {h.phone && (
+          <a href={`tel:${h.phone.replace(/[^+\d]/g, "")}`} className="shrink-0 rounded-md border border-line px-2 py-1 font-medium hover:bg-paper" title={`Real number from OpenStreetMap: ${h.phone}`}>
+            📞
+          </a>
+        )}
         <button
           type="button"
           onClick={onListen}

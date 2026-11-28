@@ -4,11 +4,11 @@
  *    (a fairer test than the eval, whose phrase bank was written alongside the classifier).
  * 2) Request understanding: areas, bed types, corrections, commands, emergencies.
  */
-import type { BedType } from "@swarm/shared";
+import type { NeedKind } from "@swarm/shared";
 import { classifyRules, type Expect, type ReplyIntent } from "../classify/classifier";
 import { understandRules } from "../nlu/extract";
 
-type C = [text: string, conf: number, expect: Expect, bed: BedType, want: ReplyIntent | ReplyIntent[]];
+type C = [text: string, conf: number, expect: Expect, bed: NeedKind, want: ReplyIntent | ReplyIntent[]];
 
 // Never-seen phrasings. Some are hard on purpose.
 const REPLIES: C[] = [
@@ -45,15 +45,15 @@ const REPLIES: C[] = [
 
 type U = [text: string, check: (u: ReturnType<typeof understandRules>) => boolean, label: string];
 const UNDERSTAND: U[] = [
-  ["I need an ICU bed with a ventilator near Whitefield, my father had a heart attack", (u) => u.areaId === "whitefield" && u.bedType === "ICU_VENTILATOR" && u.condition === "heart patient", "full request"],
-  ["ICU bed chahiye Koramangala ke paas, jaldi", (u) => u.areaId === "koramangala" && u.bedType === "ICU" && u.lang === "hi", "Hinglish"],
+  ["I need an ICU bed with a ventilator near Whitefield, my father had a heart attack", (u) => u.areaId === "whitefield" && u.need === "ICU_VENTILATOR" && u.condition === "heart patient", "full request"],
+  ["ICU bed chahiye Koramangala ke paas, jaldi", (u) => u.areaId === "koramangala" && u.need === "ICU" && u.lang === "hi", "Hinglish"],
   ["nanna appa ge ICU beku Jayanagar hattira", (u) => u.areaId === "jayanagar" && u.lang === "kn", "Kannada-English"],
   ["need ventilator bed near vaitfield", (u) => u.areaId === "whitefield", "accent: vaitfield"],
   ["bed in e city please", (u) => u.areaId === "ecity", "e city"],
   ["near marathalli", (u) => u.areaId === "marathahalli", "marathalli"],
   ["not Whitefield, Marathahalli", (u) => u.areaId === "marathahalli" && u.rejectedAreaId === "whitefield", "correction"],
   ["Whitefield nahi, Bellandur", (u) => u.areaId === "bellandur" && u.rejectedAreaId === "whitefield", "Hindi correction"],
-  ["my newborn baby needs a bed in HSR", (u) => u.bedType === "NICU" && u.areaId === "hsr", "NICU"],
+  ["my newborn baby needs a bed in HSR", (u) => u.need === "NICU" && u.areaId === "hsr", "NICU"],
   ["he is not breathing", (u) => u.emergency, "emergency"],
   ["stop", (u) => u.command === "STOP", "stop"],
   ["call the first one", (u) => u.command === "CALL_FIRST", "call first"],
@@ -62,10 +62,21 @@ const UNDERSTAND: U[] = [
   ["search a bigger area", (u) => u.command === "WIDER", "wider"],
   ["yes please", (u) => u.command === "YES", "yes"],
   ["my mother is 72 years old, ICU in Hebbal", (u) => u.patientAge === 72 && u.areaId === "hebbal", "age"],
-  ["I need a bed", (u) => !u.areaId, "missing area"],
+  ["I need a bed", (u) => !u.areaId && !u.placeText, "missing area"],
+  // Any place in Bangalore, and needs beyond ICU beds
+  ["I need an ICU bed near Malleshwaram, my father had a heart attack", (u) => u.placeText === "Malleshwaram" && u.need === "ICU", "any place"],
+  ["need O negative blood in BTM Layout urgently", (u) => u.need === "BLOOD" && u.needDetail === "O negative" && u.placeText === "BTM Layout", "blood + group"],
+  ["epipen near Manyata Tech Park, my son is having an allergic reaction", (u) => u.need === "MEDICINE" && u.needDetail === "adrenaline (EpiPen)" && u.placeText === "Manyata Tech Park", "EpiPen"],
+  ["oxygen cylinder near me", (u) => u.need === "OXYGEN" && u.nearMe, "oxygen near me"],
+  ["snake bite, need antivenom in Yelahanka", (u) => u.need === "MEDICINE" && u.needDetail === "snake antivenom" && u.placeText === "Yelahanka", "antivenom"],
+  ["ICU bed chahiye Basavanagudi ke paas", (u) => u.need === "ICU" && u.placeText === "Basavanagudi", "Hinglish place"],
+  ["need an emergency bed near Jayanagar 4th block", (u) => u.need === "ER" && u.areaId === "jayanagar", "ER bed"],
+  ["not Whitefield, Malleshwaram", (u) => u.placeText === "Malleshwaram" && u.rejectedAreaId === "whitefield" && !u.areaId, "correction to new place"],
+  ["मेरे पास ऑक्सीजन सिलेंडर चाहिए", (u) => u.need === "OXYGEN" && u.nearMe, "Hindi oxygen near me"],
+  ["ಬಿಟಿಎಂ ಲೇಔಟ್ ಹತ್ತಿರ ರಕ್ತ ಬೇಕು", (u) => u.need === "BLOOD" && Boolean(u.placeText), "Kannada blood + place"],
   // Native script, as Chrome's hi-IN / kn-IN recognisers return it
-  ["मुझे व्हाइटफील्ड के पास वेंटिलेटर वाला आईसीयू बेड चाहिए, पापा को हार्ट अटैक आया है", (u) => u.areaId === "whitefield" && u.bedType === "ICU_VENTILATOR" && u.condition === "heart patient" && u.lang === "hi", "Hindi script"],
-  ["ನನಗೆ ಜಯನಗರ ಹತ್ತಿರ ಐಸಿಯು ಬೆಡ್ ಬೇಕು, ಅಪ್ಪನಿಗೆ ಸ್ಟ್ರೋಕ್ ಆಗಿದೆ", (u) => u.areaId === "jayanagar" && u.bedType === "ICU" && u.condition === "stroke patient" && u.lang === "kn", "Kannada script"],
+  ["मुझे व्हाइटफील्ड के पास वेंटिलेटर वाला आईसीयू बेड चाहिए, पापा को हार्ट अटैक आया है", (u) => u.areaId === "whitefield" && u.need === "ICU_VENTILATOR" && u.condition === "heart patient" && u.lang === "hi", "Hindi script"],
+  ["ನನಗೆ ಜಯನಗರ ಹತ್ತಿರ ಐಸಿಯು ಬೆಡ್ ಬೇಕು, ಅಪ್ಪನಿಗೆ ಸ್ಟ್ರೋಕ್ ಆಗಿದೆ", (u) => u.areaId === "jayanagar" && u.need === "ICU" && u.condition === "stroke patient" && u.lang === "kn", "Kannada script"],
   ["कोरमंगला में आईसीयू बेड", (u) => u.areaId === "koramangala", "Hindi area"],
   ["ಮಾರತಹಳ್ಳಿ", (u) => u.areaId === "marathahalli", "Kannada area"],
   ["व्हाइटफील्ड नहीं, बेलंदूर", (u) => u.areaId === "bellandur" && u.rejectedAreaId === "whitefield", "Hindi correction"],
@@ -92,12 +103,24 @@ const NATIVE_REPLIES: C[] = [
 ];
 REPLIES.push(...NATIVE_REPLIES);
 
+// Stock items (oxygen, blood, medicines), never-seen phrasings
+REPLIES.push(
+  ["Yes, we've got two oxygen cylinders in stock right now.", 0.88, "MAIN", "OXYGEN", "AVAILABLE"],
+  ["Sorry, adrenaline is out of stock since yesterday.", 0.88, "MAIN", "MEDICINE", "FULL"],
+  ["O negative is finished, sorry.", 0.86, "MAIN", "BLOOD", "FULL"],
+  ["Fresh stock arrives in 3 hours, call then.", 0.86, "MAIN", "MEDICINE", "MAYBE"],
+  ["We only have B positive, not O negative.", 0.86, "MAIN", "BLOOD", ["DIFFERENT_BED", "UNCLEAR", "FULL"]],
+  ["Only a concentrator, no big cylinder.", 0.86, "MAIN", "OXYGEN", "DIFFERENT_BED"],
+  ["Antivenom stock hai, aa jaiye.", 0.8, "MAIN", "MEDICINE", "AVAILABLE"],
+  ["We don't have it, try the government hospital.", 0.88, "MAIN", "MEDICINE", ["FULL", "UNCLEAR"]],
+);
+
 let pass = 0;
 let fail = 0;
 let dangerous = 0;
 console.log("\nReply classifier: held-out phrasings");
 for (const [text, conf, expect, bed, want] of REPLIES) {
-  const got = classifyRules(text, conf, { expect, bedType: bed }).intent;
+  const got = classifyRules(text, conf, { expect, need: bed }).intent;
   const ok = (Array.isArray(want) ? want : [want]).includes(got);
   const wantsAvailable = (Array.isArray(want) ? want : [want]).includes("AVAILABLE");
   if (got === "AVAILABLE" && !wantsAvailable) dangerous++;

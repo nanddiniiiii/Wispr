@@ -1,20 +1,42 @@
 import { useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
-import { HOSPITALS, areaById, hospitalById, type ClientToServer, type Lang, type ServerToClient } from "@swarm/shared";
+import type { ClientToServer, Lang, ServerToClient } from "@swarm/shared";
 import { listenOnce, stopListening, sttSupported } from "../voice/stt";
 import { cancelSpeech, speak } from "../voice/tts";
 import { MicButton } from "./MicButton";
 
 type Line = { who: "ai" | "you"; text: string };
-type Phase = "pick" | "waiting" | "ringing" | "oncall";
+type Phase = "waiting" | "ringing" | "oncall";
+
+const T = {
+  title: { en: "Front desk", hi: "रिसेप्शन डेस्क", kn: "ಫ್ರಂಟ್ ಡೆಸ್ಕ್" },
+  waiting: { en: "Waiting for a call…", hi: "कॉल का इंतज़ार…", kn: "ಕರೆಗಾಗಿ ಕಾಯುತ್ತಿದೆ…" },
+  waitingSub: {
+    en: "Start a search in the main app. The nearest hospital's call will ring this phone, and you answer as its front desk.",
+    hi: "मुख्य ऐप में खोज शुरू करें। सबसे पास के अस्पताल की कॉल इस फ़ोन पर आएगी, और आप उसका रिसेप्शन बनकर जवाब देंगे।",
+    kn: "ಮುಖ್ಯ ಆ್ಯಪ್‌ನಲ್ಲಿ ಹುಡುಕಾಟ ಶುರು ಮಾಡಿ. ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆಯ ಕರೆ ಈ ಫೋನ್‌ಗೆ ಬರುತ್ತದೆ, ನೀವು ಅದರ ರಿಸೆಪ್ಷನ್ ಆಗಿ ಉತ್ತರಿಸಿ.",
+  },
+  incoming: { en: "Incoming call", hi: "इनकमिंग कॉल", kn: "ಒಳಬರುವ ಕರೆ" },
+  answer: { en: "Answer", hi: "जवाब दें", kn: "ಉತ್ತರಿಸಿ" },
+  youAre: { en: "You are the front desk of", hi: "आप इसके रिसेप्शन पर हैं:", kn: "ನೀವು ಇದರ ಫ್ರಂಟ್ ಡೆಸ್ಕ್:" },
+  asks: { en: "The AI is asking for", hi: "AI पूछ रहा है:", kn: "AI ಕೇಳುತ್ತಿದೆ:" },
+  typeReply: { en: "Or type your reply…", hi: "या जवाब टाइप करें…", kn: "ಅಥವಾ ಉತ್ತರ ಟೈಪ್ ಮಾಡಿ…" },
+  send: { en: "Send", hi: "भेजें", kn: "ಕಳುಹಿಸಿ" },
+  tryHint: {
+    en: "Try: “Yes, one is available, ask for Dr. Rao” or “One minute, please hold”",
+    hi: "जैसे: “हाँ जी, एक बेड खाली है, डॉक्टर राव से मिलिए” या “एक मिनट होल्ड कीजिए”",
+    kn: "ಉದಾ: “ಹೌದು, ಒಂದು ಇದೆ, ಬನ್ನಿ” ಅಥವಾ “ಒಂದು ನಿಮಿಷ ಹೋಲ್ಡ್ ಮಾಡಿ”",
+  },
+  connected: { en: "Connected. The AI is about to speak…", hi: "जुड़ गए। AI बोलने वाला है…", kn: "ಸಂಪರ್ಕವಾಯಿತು. AI ಮಾತನಾಡಲಿದೆ…" },
+};
 
 /**
- * Hospital desk: open this on any phone, pick a hospital, and answer the AI's call by voice.
- * Your spoken reply goes through the same classifier as the simulated hospitals.
+ * Hospital desk: open /desk on any phone. When someone searches, the nearest place's call rings
+ * here and you answer it by voice. Your reply goes through the same classifier as the simulator.
  */
-export function Desk({ initialId }: { initialId?: string }) {
-  const [hospitalId, setHospitalId] = useState<string | undefined>(hospitalById(initialId ?? "") ? initialId : undefined);
-  const [phase, setPhase] = useState<Phase>(hospitalId ? "waiting" : "pick");
+export function Desk() {
+  const [phase, setPhase] = useState<Phase>("waiting");
+  const [call, setCall] = useState<{ swarmId: string; placeId: string; placeName: string; needText: string }>();
   const [lines, setLines] = useState<Line[]>([]);
   const [micOn, setMicOn] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -22,18 +44,42 @@ export function Desk({ initialId }: { initialId?: string }) {
   const [lang, setLang] = useState<Lang>("en");
   const [typed, setTyped] = useState("");
   const sock = useRef<Socket<ServerToClient, ClientToServer>>();
-  const swarmRef = useRef<string>("");
+  const callRef = useRef(call);
+  callRef.current = call;
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const ringAudio = useRef<{ stop: () => void }>();
 
+  const send = (text: string, confidence = 0.9) => {
+    const c = callRef.current;
+    if (!c) return;
+    sock.current?.emit("desk:reply", { swarmId: c.swarmId, placeId: c.placeId, text, confidence });
+    if (text) setLines((l) => [...l, { who: "you", text }]);
+  };
+
+  const listenReply = async () => {
+    if (!sttSupported) return;
+    setMicOn(true);
+    setInterim("");
+    try {
+      const r = await listenOnce({ lang: langRef.current, silenceMs: 12_000, onInterim: setInterim });
+      setMicOn(false);
+      setInterim("");
+      if (r) send(r.text, r.confidence);
+    } catch {
+      setMicOn(false);
+    }
+  };
+
   useEffect(() => {
-    if (!hospitalId) return;
     const s: Socket<ServerToClient, ClientToServer> = io({ transports: ["websocket", "polling"] });
     sock.current = s;
-    s.on("connect", () => s.emit("desk:join", { hospitalId }));
-    s.on("desk:ring", ({ swarmId }) => {
-      swarmRef.current = swarmId;
+    s.on("connect", () => s.emit("desk:join"));
+    s.on("desk:ring", (p) => {
+      setCall(p);
       setLines([]);
       setPhase("ringing");
+      ringAudio.current?.stop();
       ringAudio.current = startRingtone();
       navigator.vibrate?.([400, 200, 400, 200, 400]);
     });
@@ -51,34 +97,13 @@ export function Desk({ initialId }: { initialId?: string }) {
       setMicOn(false);
       setPhase("waiting");
     });
-    window.history.replaceState(null, "", `/desk/${hospitalId}`);
     return () => {
-      s.emit("desk:leave", { hospitalId });
+      s.emit("desk:leave");
       s.disconnect();
       ringAudio.current?.stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hospitalId]);
-
-  const send = (text: string, confidence = 0.9) => {
-    if (!hospitalId) return;
-    sock.current?.emit("desk:reply", { swarmId: swarmRef.current, hospitalId, text, confidence });
-    if (text) setLines((l) => [...l, { who: "you", text }]);
-  };
-
-  const listenReply = async () => {
-    if (!sttSupported) return;
-    setMicOn(true);
-    setInterim("");
-    try {
-      const r = await listenOnce({ lang, silenceMs: 12_000, onInterim: setInterim });
-      setMicOn(false);
-      setInterim("");
-      if (r) send(r.text, r.confidence);
-    } catch {
-      setMicOn(false);
-    }
-  };
+  }, []);
 
   const answer = () => {
     ringAudio.current?.stop();
@@ -86,41 +111,12 @@ export function Desk({ initialId }: { initialId?: string }) {
     send("");
   };
 
-  const h = hospitalId ? hospitalById(hospitalId) : undefined;
-
-  if (phase === "pick" || !h) {
-    return (
-      <div className="mx-auto max-w-xl p-4">
-        <h1 className="text-xl font-bold">Hospital desk</h1>
-        <p className="mt-1 text-sm text-ink-soft">
-          Pick a hospital to play its front desk. When someone starts a search near it, this phone rings and the AI asks you about beds. Answer out loud, in any mix of English, Hindi or Kannada.
-        </p>
-        <div className="mt-4 grid gap-2 sm:grid-cols-2">
-          {HOSPITALS.map((x) => (
-            <button
-              key={x.id}
-              onClick={() => {
-                setHospitalId(x.id);
-                setPhase("waiting");
-              }}
-              className="rounded-lg border border-line bg-card px-3 py-2 text-left text-sm hover:border-brand"
-            >
-              <span className="font-semibold">{x.name}</span>
-              <span className="block text-xs text-ink-soft">{areaById(x.areaId)!.name}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="mx-auto flex min-h-full max-w-md flex-col p-4">
       <header className="flex items-center justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-brand">Front desk</p>
-          <h1 className="text-lg font-bold">{h.name}</h1>
-          <p className="text-xs text-ink-soft">{areaById(h.areaId)!.name}</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-brand">Swarm Caller · {T.title[lang]}</p>
+          {call && phase !== "waiting" && <h1 className="text-lg font-bold">{call.placeName}</h1>}
         </div>
         <div className="flex rounded-full border border-line p-0.5 text-xs font-semibold">
           {(["en", "hi", "kn"] as Lang[]).map((l) => (
@@ -134,18 +130,24 @@ export function Desk({ initialId }: { initialId?: string }) {
       {phase === "waiting" && (
         <div className="flex flex-1 flex-col items-center justify-center text-center">
           <div className="flex h-24 w-24 items-center justify-center rounded-full bg-brand-soft text-4xl">☎</div>
-          <p className="mt-4 font-semibold">Waiting for a call…</p>
-          <p className="mt-1 max-w-xs text-sm text-ink-soft">Start a search near {areaById(h.areaId)!.name} in the main app. This phone will ring.</p>
-          <button onClick={() => setPhase("pick")} className="mt-6 text-xs underline text-ink-soft">Change hospital</button>
+          <p className="mt-4 font-semibold">{T.waiting[lang]}</p>
+          <p className="mt-1 max-w-xs text-sm text-ink-soft">{T.waitingSub[lang]}</p>
         </div>
       )}
 
-      {phase === "ringing" && (
+      {phase === "ringing" && call && (
         <div className="flex flex-1 flex-col items-center justify-center text-center">
           <div className="ringing flex h-28 w-28 items-center justify-center rounded-full bg-ok text-5xl text-white shadow-lg">☎</div>
-          <p className="mt-5 text-lg font-bold">Incoming call</p>
-          <p className="text-sm text-ink-soft">Swarm Caller AI, for a patient's family</p>
-          <button onClick={answer} className="mt-6 w-48 rounded-full bg-ok py-3 font-bold text-white shadow">Answer</button>
+          <p className="mt-5 text-lg font-bold">{T.incoming[lang]}</p>
+          <p className="mt-1 text-sm text-ink-soft">
+            {T.youAre[lang]} <b className="text-ink">{call.placeName}</b>
+          </p>
+          <p className="text-sm text-ink-soft">
+            {T.asks[lang]} <b className="text-ink">{call.needText}</b>
+          </p>
+          <button onClick={answer} className="mt-6 w-48 rounded-full bg-ok py-3 font-bold text-white shadow">
+            {T.answer[lang]}
+          </button>
         </div>
       )}
 
@@ -159,10 +161,11 @@ export function Desk({ initialId }: { initialId?: string }) {
               </p>
             ))}
             {micOn && interim && <p className="ml-8 rounded-lg bg-paper px-3 py-2 text-sm italic text-ink-soft">{interim}…</p>}
-            {!lines.length && <p className="text-sm text-ink-soft">Connected. The AI is about to speak…</p>}
+            {!lines.length && <p className="text-sm text-ink-soft">{T.connected[lang]}</p>}
           </div>
           <div className="mt-4 flex justify-center">
             <MicButton
+              lang={lang}
               micOn={micOn}
               speaking={speaking}
               onTap={() => {
@@ -182,10 +185,10 @@ export function Desk({ initialId }: { initialId?: string }) {
             }}
             className="mt-3 flex gap-2"
           >
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Or type your reply…" className="min-w-0 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />
-            <button className="rounded-lg bg-brand px-3 text-sm font-semibold text-white">Send</button>
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={T.typeReply[lang]} className="min-w-0 flex-1 rounded-lg border border-line bg-card px-3 py-2 text-sm" />
+            <button className="rounded-lg bg-brand px-3 text-sm font-semibold text-white">{T.send[lang]}</button>
           </form>
-          <p className="mt-2 text-center text-xs text-ink-soft">Try: “Yes, one ICU bed is free, ask for Dr. Rao” or “Ek minute hold kijiye”</p>
+          <p className="mt-2 text-center text-xs text-ink-soft">{T.tryHint[lang]}</p>
         </div>
       )}
     </div>
@@ -217,7 +220,7 @@ function startRingtone() {
         clearInterval(t);
         o1.stop();
         o2.stop();
-        ctx.close();
+        void ctx.close();
       },
     };
   } catch {

@@ -1,29 +1,46 @@
 # Swarm Caller
 
-**Say one sentence. Swarm Caller phones every nearby hospital at once and tells you where the ICU bed is.**
+**Say one sentence. Swarm Caller phones every nearby hospital, pharmacy or blood bank at once and tells you who has what you need.**
 
 **Live app:** https://swarm-caller.onrender.com (open in Chrome; on Android tap ⋮ → *Install app*)
 
-In a medical emergency in India, families find an ICU bed by phoning hospitals one at a time: busy lines, hold music, a stressed relative in a noisy corridor. India has an estimated 2.3 ICU beds per 100,000 people and no live national record of which ones are free, so the answer only exists on hospital phone lines.
+In a medical emergency in India, families find an ICU bed, blood or a scarce medicine by phoning places one at a time: busy lines, hold music, a stressed relative in a noisy corridor. India has an estimated 2.3 ICU beds per 100,000 people and no live record of what is free where, so the answer only exists on front-desk phone lines.
 
 Swarm Caller is voice-first on both sides:
 
-1. **You speak** in English, Hindi or Kannada, or a mix: "I need an ICU bed with a ventilator near Whitefield, my father had a heart attack."
-2. **It confirms out loud** and gives you 3 seconds to say "stop" or correct it ("not Whitefield, Marathahalli").
-3. **It calls the 12 nearest hospitals at the same time.** An AI agent talks to each front desk, copes with holds, transfers, questions back, bad lines and Hindi/Kannada replies, and works out what each one meant.
-4. **It speaks a ranked answer:** who has a bed, who to ask for, how far.
-5. **You say "call the first one"** and it calls back to hold the bed. If the bed is gone, it offers the next one.
+1. **You speak** in English, Hindi or Kannada, or a mix: "I need an ICU bed with a ventilator near Malleshwaram, my father had a heart attack", "O negative blood near BTM Layout", "EpiPen near me".
+2. **It finds the place you named anywhere in Bangalore** (any area, street or landmark, or your GPS position), confirms out loud, and gives you 3 seconds to say "stop" or correct it.
+3. **It calls the 12 nearest real hospitals, pharmacies or blood banks at the same time**, nearest by road. An AI agent talks to each front desk, copes with holds, transfers, questions back, bad lines and Hindi/Kannada replies, and works out what each one meant.
+4. **It speaks a ranked answer:** who has it, who to ask for, how many minutes away by road.
+5. **You say "call the first one"** and it calls back to reserve it, then shows the real road route. If it's gone, it offers the next one.
 
-> Prototype: the 20 hospitals are fictional and their phone calls are simulated, or answered by a real person in **desk mode**. It runs with **no API keys**.
+### What it can find
+
+| Need | Who gets called | Example |
+|---|---|---|
+| ICU bed, ICU + ventilator, NICU | Hospitals | "ventilator bed near Hebbal" |
+| Emergency room bed | Hospitals | "emergency bed near Jayanagar" |
+| Oxygen cylinder | Pharmacies + hospitals | "oxygen cylinder near me" |
+| Blood, by group | Blood banks + hospitals | "need AB negative blood in Koramangala" |
+| Medicines | Pharmacies + hospitals | "EpiPen / antivenom / insulin / rabies vaccine near Yelahanka" |
+
+### What is real and what is simulated
+
+- **Real:** the places (hospitals, pharmacies and blood banks from **OpenStreetMap**, with real phone numbers where OSM has them), place search for any locality or landmark (**Nominatim**), and road distances, drive times and routes (**OSRM**). No API keys.
+- **Simulated:** the phone calls themselves. Each call draws a random hidden outcome (available / later / full / something similar / busy / no answer) and random phrasing, with holds, transfers, questions back, Hindi/Kannada and garbled lines. Nothing is scripted: the app must understand every reply, and it's scored against the hidden truth (see below). Real calls would need a telephony provider and the places' consent.
+- **Or a real person:** in **desk mode** a teammate's phone answers the nearest place's call by voice.
+
+If the free map services are busy, the app falls back to built-in demo places so the demo never breaks, and the screen says so.
 
 ---
 
 ## Try it in 60 seconds
 
-- **No mic?** Tap **Watch the guided demo**: it speaks a request, runs a full search and holds a bed, start to finish.
+- **No mic?** Tap **Watch the guided demo**: it speaks a request, runs a full search on real places and reserves the best one.
 - **With a mic** (Chrome or Edge): tap the mic and speak. Switch **EN / हिं / ಕ** to talk in Hindi or Kannada; the whole interface and the app's voice switch too.
-- **Be the hospital:** Settings → *Open a hospital desk* on a second phone, pick a hospital, then search near it. Your phone rings; answer out loud and watch the card update with your answer.
-- **Listen in:** tap 🎧 on any hospital card to hear that call.
+- **📍 Use my location** searches around your phone's GPS position.
+- **Be the hospital:** Settings → *Open a hospital desk* on a second phone. When someone searches, the nearest place's call rings it; answer out loud and watch the card update.
+- **Listen in:** tap 🎧 on any card to hear that call. 📞 calls the real number when it's known.
 - ☾ / ☀ switches dark and light mode.
 
 ## Run it locally
@@ -40,9 +57,9 @@ Open http://localhost:5173. No `.env` is needed.
 | Command | What it does |
 |---|---|
 | `npm run dev` | Server (port 3001) + web app (port 5173) with hot reload |
-| `npm run eval` | 1,000+ simulated calls, scored against the hidden truth |
+| `npm run eval` | 1,000+ simulated calls across all 7 needs, scored against the hidden truth (offline) |
 | `npm test -w server` | Classifier tests on phrasings the simulator never produces, plus request understanding in English, Hindi and Kannada script |
-| `npm run demo:cli -- "ICU bed near Hebbal"` | Watch a full search in the terminal, no browser |
+| `npm run demo:cli -- "O negative blood near BTM Layout"` | A full real-place search in the terminal |
 | `npm run build && npm start` | Production: one server serves the app and the API on port 3001 |
 
 **Deploy:** `render.yaml` deploys the whole app as one free Render web service (New → Blueprint → this repo).
@@ -51,59 +68,61 @@ Open http://localhost:5173. No `.env` is needed.
 
 | Situation | What the app does |
 |---|---|
-| Noisy / low-confidence speech (< 0.6) | Never guesses: "Sorry, it's noisy. Please say just the area name", plus the top 3 area guesses as buttons |
-| Accents and mishearings | Fuzzy matching against area names and spoken variants ("Vaitfield" → Whitefield, "e city" → Electronic City) |
-| Hindi / Kannada script | Speech in Devanagari or Kannada script is transliterated, so "व्हाइटफील्ड" and "ಜಯನಗರ" are understood |
+| Noisy / low-confidence speech (< 0.6) | Never guesses: asks for just the area name and shows the top guesses as buttons |
+| Accents and mishearings | Fuzzy matching for common areas ("Vaitfield" → Whitefield); everything else is looked up on the map |
+| Place not found | Says so, suggests nearby areas, and offers 📍 Use my location |
+| Hindi / Kannada script | Devanagari and Kannada script are transliterated, so "बीटीएम लेआउट" and "ಯಲಹಂಕ" are understood |
 | Mixed languages | Accepted in one sentence; the app replies in the language you used, with a native voice when the device has one |
-| Misheard details | Area and bed type are always read back before calling; say "no" or "not X, Y" to correct |
-| Garbled hospital reply | Asks once more ("Is an ICU bed free now, yes or no?"); if still unclear it shows **Maybe**, never **Available** |
+| Misheard details | What and where are read back before calling; "no", "not X, Y" or a new place corrects it |
+| Garbled reply from a front desk | Asks once more ("Is it available now, yes or no?"); if still unclear it shows **Maybe**, never **Available** |
 | Busy line / no answer | Retries once, then **No answer** |
-| Hold, transfer, question back | Waits, re-asks, or answers from your request ("The patient is 70 years old"), else "The family will share that on arrival" |
+| Hold, transfer, question back | Waits, re-asks, or answers from your request ("The patient is 70 years old") |
 | Front desk speaks Hindi or Kannada | The calling agent switches language |
 | Silence | Repeats the question slowly once, then shows tap buttons |
 | "He's not breathing" | First tells you to call 108 (one-tap button), then keeps searching |
+| Map services down | Falls back to built-in demo places and straight-line distances, and says so |
 | No mic / unsupported browser | The same flow works by typing, or via the guided demo |
 
 ## Is the classifier any good?
 
-`npm run eval` runs 1,008 simulated calls whose outcome is hidden from the app:
+`npm run eval` runs 1,008 simulated calls across ICU, ventilator, NICU, ER, oxygen, blood and medicines, with outcomes hidden from the app:
 
 ```
-Final status correct:          1004/1008  (99.6%)
+Final status correct:          1007/1008  (99.9%)
 FALSE "Available" (dangerous): 0
-Real bed shown as Full / No answer (wrong miss): 0
-Hold-the-bed calls correct:    246/246
+Hold calls correct:            222/222
 ```
 
-That number is optimistic, because the simulator's phrase bank and the classifier were written together. `npm test -w server` is the fairer check: hand-written replies the simulator never produces (in English, Hindi and Kannada script), including traps like "Available? No, sorry." and "We had one free bed but it just got taken." The rule it is built around: **a bed is only ever marked Available when a clear reply confirmed it.**
+That number is optimistic, because the simulator's phrase bank and the classifier were written together. `npm test -w server` is the fairer check: 86 hand-written cases the simulator never produces (English, Hindi and Kannada script), including traps like "Available? No, sorry." and "We had one free bed but it just got taken." The rule it's built around: **nothing is marked Available unless a clear reply confirmed it.**
 
 ## Architecture
 
 ```
-client/   React + Vite + Tailwind + Leaflet (OpenStreetMap), installable PWA
+client/   React + Vite + Tailwind + Leaflet (OpenStreetMap tiles), installable PWA
   voice/    speech-to-text (Web Speech API), text-to-speech, barge-in, UI sounds
-  flow/     conversation state machine: listen → understand → confirm → swarm → summary → hold
+  flow/     conversation state machine: listen → understand → locate → confirm → swarm → summary → reserve
   lib/      interface text (EN/HI/KN), spoken phrases, theme, install prompt
 server/   Node + Express + Socket.io
-  nlu/      request understanding: bed type, area (fuzzy), corrections, commands, emergencies,
-            language, Hindi/Kannada script transliteration
+  nlu/      need (bed type, oxygen, blood group, medicine), place phrase, "near me", corrections,
+            commands, emergencies, language, Hindi/Kannada transliteration
+  geo/      Nominatim place search + nearby hospitals/pharmacies/blood banks, OSRM road table + routes,
+            caching and polite rate limiting, demo fallback
   calls/    one state machine per call (dial, retry, hold, transfer, questions, re-ask), parallel swarm, ranking
-  sim/      simulated receptionists: random outcome + phrasing per call, mixed languages, garbled lines
+  sim/      simulated front desks: random outcome + phrasing per call, mixed languages, garbled lines
   classify/ reply classifier (reads only the words and the speech confidence, never the hidden truth)
   desk.ts   human desk mode: a real person's spoken reply goes through the same classifier
-shared/   types, hospitals and areas, distance maths
+shared/   types, needs in three languages, demo places, distance maths
 docs/     the 48-hour build plan
 ```
 
-**Test Mode** (Settings) fixes the random seed, so the same search gives the same calls every time.
-
 ## Honest limits
 
-- Hospital calls are simulated; real calls would need a telephony provider (Exotel, Twilio) and hospital consent.
-- Speech recognition uses the browser's built-in recogniser (Chrome / Edge, needs internet).
-- Hindi and Kannada voices depend on the device: most Android phones have them; desktops may fall back to an Indian English voice reading romanised text.
-- Distances are straight-line × 1.4, not real road routes. The free Render tier sleeps when idle, so the first load can take ~30 seconds.
+- The calls are simulated (see above); availability shown is not real, so the app tells users to call before going.
+- OpenStreetMap coverage varies: some places lack phone numbers, and a few results may be clinics rather than full hospitals.
+- The free Nominatim and OSRM servers are rate-limited; results are cached and requests spaced out, and the app falls back to demo places if they're unavailable.
+- Speech recognition uses the browser's built-in recogniser (Chrome / Edge, needs internet). Hindi and Kannada voices depend on the device.
+- The free Render tier sleeps when idle, so the first load can take ~30 seconds.
 
 ## License
 
-MIT
+MIT · Map data © OpenStreetMap contributors (ODbL)

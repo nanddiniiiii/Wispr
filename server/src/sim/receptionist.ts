@@ -1,16 +1,16 @@
-import type { Hospital, SwarmRequest } from "@swarm/shared";
+import { isBedNeed, type Place, type SwarmRequest } from "@swarm/shared";
 import { chance, intBetween, pick, between, type Rng } from "../lib/rng";
 import * as P from "./phrases";
 import type { Style } from "./phrases";
 
-/** What the hospital is really like on this call. The agent never sees this. */
+/** What the place really has on this call. The agent never sees this. */
 export type TruthKind = "AVAILABLE" | "MAYBE" | "FULL" | "DIFFERENT_BED" | "BUSY" | "NO_ANSWER";
 
 export interface Truth {
   kind: TruthKind;
   hours: number;
   contact?: string;
-  /** For the later "hold the bed" call: is the bed still there? */
+  /** For the later "hold it" call: is it still there? */
   stillThereLater: boolean;
 }
 
@@ -38,9 +38,9 @@ export interface Receptionist {
   end?(): void;
 }
 
-/** Draw a hidden outcome. Busier hospitals are full more often, but nothing is fixed. */
-export function drawTruth(rng: Rng, hospital: Hospital, request: SwarmRequest): Truth {
-  const hasType = hospital.beds.includes(request.bedType);
+/** Draw a hidden outcome. Busier places are full more often, but nothing is fixed. */
+export function drawTruth(rng: Rng, hospital: Place, request: SwarmRequest): Truth {
+  const hasType = hospital.offers.includes(request.need);
   const b = hospital.busyness;
   const weights: [TruthKind, number][] = [
     ["AVAILABLE", hasType ? 0.25 + (0.5 - b) * 0.3 : 0],
@@ -67,7 +67,7 @@ export function drawTruth(rng: Rng, hospital: Hospital, request: SwarmRequest): 
   };
 }
 
-function styleFor(rng: Rng, hospital: Hospital): Style {
+function styleFor(rng: Rng, hospital: Place): Style {
   if (hospital.persona === "hindi") return chance(rng, 0.75) ? "hi" : "en";
   if (hospital.persona === "kannada") return chance(rng, 0.75) ? "kn" : "en";
   return chance(rng, 0.12) ? pick(rng, ["hi", "kn"] as const) : "en";
@@ -93,7 +93,7 @@ export class SimReceptionist implements Receptionist {
 
   constructor(
     private rng: Rng,
-    private hospital: Hospital,
+    private hospital: Place,
     private request: SwarmRequest,
     readonly truth: Truth,
     private garbleRate = 1 / 8,
@@ -113,7 +113,7 @@ export class SimReceptionist implements Receptionist {
       // A retry sometimes gets through; then the hospital has a real answer.
       if (attempt > 0 && chance(this.rng, 0.45)) {
         this.truth.kind = pick(this.rng, ["FULL", "FULL", "MAYBE", "AVAILABLE"] as const);
-        if (this.truth.kind === "AVAILABLE" && !this.hospital.beds.includes(this.request.bedType)) this.truth.kind = "FULL";
+        if (this.truth.kind === "AVAILABLE" && !this.hospital.offers.includes(this.request.need)) this.truth.kind = "FULL";
         return "ANSWERED" as const;
       }
       return k;
@@ -122,10 +122,10 @@ export class SimReceptionist implements Receptionist {
   }
 
   private fill(t: string): string {
-    const bedWords = P.BED_WORDS[this.request.bedType][this.style];
+    const words = P.itemWords(this.request.need, this.request.needDetail, this.style);
     return t
       .replace("{hospital}", this.hospital.name)
-      .replace("{bed}", pick(this.rng, bedWords))
+      .replace(/\{item\}/g, () => pick(this.rng, words))
       .replace("{hours} hours", this.truth.hours === 1 ? "an hour" : `${this.truth.hours} hours`)
       .replace("{hours}", String(this.truth.hours))
       .replace("{contact}", this.truth.contact ?? "the duty doctor");
@@ -147,8 +147,15 @@ export class SimReceptionist implements Receptionist {
 
   private mainAnswer(withOpener: boolean): Reply {
     const k = this.truth.kind;
+    const bed = isBedNeed(this.request.need);
     const bank =
-      k === "AVAILABLE" ? P.AVAILABLE : k === "MAYBE" ? P.MAYBE : k === "DIFFERENT_BED" ? P.DIFFERENT_BED[this.request.bedType] : P.FULL;
+      k === "AVAILABLE"
+        ? bed ? P.BED_AVAILABLE : P.STOCK_AVAILABLE
+        : k === "MAYBE"
+          ? bed ? P.BED_MAYBE : P.STOCK_MAYBE
+          : k === "DIFFERENT_BED"
+            ? P.DIFFERENT[this.request.need]
+            : bed ? P.BED_FULL : P.STOCK_FULL;
     const r = this.say(bank, { filler: true });
     if (withOpener && chance(this.rng, 0.35)) {
       r.text = `${this.fill(pick(this.rng, P.OPENERS[this.style]))} ${r.text}`;
@@ -168,7 +175,7 @@ export class SimReceptionist implements Receptionist {
         const next = this.events.shift();
         if (next === "HOLD") return this.say(P.HOLD, { garble: false });
         if (next === "TRANSFER") {
-          // The new person at the ICU desk greets, and the agent asks again.
+          // The new person at the right desk greets, and the agent asks again.
           this.events.unshift("AFTER_TRANSFER");
           return this.say(P.TRANSFER, { garble: false });
         }
@@ -188,7 +195,7 @@ export class SimReceptionist implements Receptionist {
         return r;
       }
       case "HOLD_BED":
-        return this.say(this.truth.stillThereLater ? P.HOLD_BED_KEEP : P.HOLD_BED_GONE, { garble: false });
+        return this.say(this.truth.stillThereLater ? P.HOLD_KEEP : P.HOLD_GONE, { garble: false });
     }
   }
 }

@@ -1,58 +1,34 @@
 import { randomUUID } from "node:crypto";
-import {
-  HOSPITALS,
-  areaById,
-  etaMinutes,
-  roadKm,
-  type CallState,
-  type Hospital,
-  type RankedOption,
-  type SwarmRequest,
-  type SwarmSummary,
-} from "@swarm/shared";
+import type { CallState, Place, RankedOption, SwarmRequest, SwarmSummary } from "@swarm/shared";
+import type { PlannedCall } from "../geo/places";
 import { childRng, makeRng, type Rng } from "../lib/rng";
 import { SimReceptionist, drawTruth, type Receptionist } from "../sim/receptionist";
 import { CallSession, type Classifier, type Timing } from "./callSession";
 
-export const NEAREST_COUNT = 12;
-
 export interface SwarmHooks {
   onUpdate(call: CallState): void;
-  onFirstBed(hospitalId: string): void;
+  onFirstBed(placeId: string): void;
   onDone(summary: SwarmSummary): void;
 }
 
-/** Lets a human desk page take over a hospital's side of the call. */
-export type ReceptionistFactory = (hospital: Hospital, request: SwarmRequest, rng: Rng, swarmId: string) => Receptionist | null;
-
-export function pickHospitals(request: SwarmRequest) {
-  const area = areaById(request.areaId);
-  if (!area) throw new Error(`Unknown area: ${request.areaId}`);
-  const withDist = HOSPITALS.map((h) => {
-    const distanceKm = roadKm(area.lat, area.lng, h.lat, h.lng);
-    return { hospital: h, distanceKm, etaMin: etaMinutes(distanceKm) };
-  }).sort((a, b) => a.distanceKm - b.distanceKm);
-  if (request.wide) return withDist;
-  const matching = withDist.filter((x) => x.hospital.beds.includes(request.bedType));
-  const others = withDist.filter((x) => !x.hospital.beds.includes(request.bedType));
-  return [...matching, ...others].slice(0, NEAREST_COUNT).sort((a, b) => a.distanceKm - b.distanceKm);
-}
+/** Lets a human desk page take over a place's side of the call. */
+export type ReceptionistFactory = (place: Place, request: SwarmRequest, rng: Rng, swarmId: string) => Receptionist | null;
 
 export function rank(calls: CallState[]): RankedOption[] {
   const score = (c: CallState) => {
     if (c.status === "AVAILABLE") return 0;
     if (c.status === "MAYBE") {
       const h = Number(c.timeHint?.match(/\d+/)?.[0] ?? 3);
-      // ICU-without-ventilator style answers rank after "bed later" answers.
-      return 1 + h * 0.1 + (c.note?.startsWith("Only") || c.note?.includes("no ventilator") ? 0.5 : 0) + (c.note?.startsWith("Unclear") ? 0.8 : 0);
+      // "Something similar" answers rank after "later" answers; unclear ones last.
+      return 1 + h * 0.1 + (c.note && !c.note.startsWith("May have") && !c.note.startsWith("Unclear") ? 0.5 : 0) + (c.note?.startsWith("Unclear") ? 0.8 : 0);
     }
     return 99;
   };
   return calls
     .filter((c) => c.status === "AVAILABLE" || c.status === "MAYBE")
-    .sort((a, b) => score(a) - score(b) || a.distanceKm - b.distanceKm)
+    .sort((a, b) => score(a) - score(b) || a.etaMin - b.etaMin)
     .slice(0, 3)
-    .map(({ hospitalId, status, distanceKm, etaMin, contact, note, timeHint }) => ({ hospitalId, status, distanceKm, etaMin, contact, note, timeHint }));
+    .map(({ placeId, place, status, distanceKm, etaMin, contact, note, timeHint }) => ({ placeId, place, status, distanceKm, etaMin, contact, note, timeHint }));
 }
 
 export class Swarm {
@@ -64,20 +40,22 @@ export class Swarm {
 
   constructor(
     readonly request: SwarmRequest,
+    planned: PlannedCall[],
     private classifier: Classifier,
     private timing: Timing,
     private hooks: SwarmHooks,
     customReceptionist?: ReceptionistFactory,
   ) {
     const rng = makeRng(request.seed);
-    for (const { hospital, distanceKm, etaMin } of pickHospitals(request)) {
+    for (const { place, distanceKm, etaMin, byRoad } of planned) {
       const callRng = childRng(rng);
-      const human = customReceptionist?.(hospital, request, callRng, this.id) ?? null;
-      const receptionist = human ?? new SimReceptionist(callRng, hospital, request, drawTruth(callRng, hospital, request));
+      const human = customReceptionist?.(place, request, callRng, this.id) ?? null;
+      const receptionist = human ?? new SimReceptionist(callRng, place, request, drawTruth(callRng, place, request));
       this.sessions.push(
-        new CallSession(hospital, request, receptionist, classifier, timing, (s) => this.update(s), childRng(rng), {
+        new CallSession(place, request, receptionist, classifier, timing, (s) => this.update(s), childRng(rng), {
           distanceKm,
           etaMin,
+          byRoad,
           human: Boolean(human),
         }),
       );
@@ -93,7 +71,7 @@ export class Swarm {
     this.hooks.onUpdate(s);
     if (s.status === "AVAILABLE" && !this.firstBedSent) {
       this.firstBedSent = true;
-      this.hooks.onFirstBed(s.hospitalId);
+      this.hooks.onFirstBed(s.placeId);
     }
   }
 
@@ -119,7 +97,7 @@ export class Swarm {
     return summary;
   }
 
-  session(hospitalId: string) {
-    return this.sessions.find((s) => s.hospital.id === hospitalId);
+  session(placeId: string) {
+    return this.sessions.find((s) => s.hospital.id === placeId);
   }
 }

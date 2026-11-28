@@ -156,6 +156,13 @@ body {
   font-family: var(--font-sans);
   background: #e9eef3;
 }
+.map-label {
+  font: 600 11px Inter, sans-serif;
+  color: var(--color-ink-soft);
+  white-space: nowrap;
+  text-shadow: 0 0 3px var(--color-paper), 0 0 3px var(--color-paper);
+}
+
 /* Soften the default map so the call lines stand out */
 .muted-tiles {
   filter: grayscale(0.85) brightness(1.06) contrast(0.92);

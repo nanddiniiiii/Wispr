@@ -1,0 +1,116 @@
+/**
+ * Which places to call for a need, near a point: real ones from OpenStreetMap, with real road
+ * distances, falling back to the built-in demo places if the free map services are unreachable.
+ */
+import { DEMO_PLACES, etaMinutes, haversineKm, roadKm, type NeedKind, type Origin, type Persona, type Place, type PlaceKind } from "@swarm/shared";
+import { roadTable, searchNearby, type FoundPlace } from "./osm";
+
+export const CALL_COUNT = 12;
+
+export interface PlannedCall {
+  place: Place;
+  distanceKm: number;
+  etaMin: number;
+  byRoad: boolean;
+}
+
+const QUERIES: Record<NeedKind, ("hospital" | "pharmacy" | "blood bank")[]> = {
+  ICU: ["hospital"],
+  ICU_VENTILATOR: ["hospital"],
+  NICU: ["hospital"],
+  ER: ["hospital"],
+  OXYGEN: ["pharmacy", "hospital"],
+  MEDICINE: ["pharmacy", "hospital"],
+  BLOOD: ["blood bank", "hospital"],
+};
+
+/** Stable pseudo-random number 0..1 from a string (so a place keeps its personality). */
+function hash01(s: string, salt = 0): number {
+  let h = 2166136261 ^ salt;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 10000) / 10000;
+}
+
+const HOSPITAL_CONTACTS = ["Dr. Rao", "Dr. Shah", "Sister Mary", "Dr. Nair", "Sister Anita", "Dr. Gowda", "Dr. Iyer", "Dr. Reddy", "Ravi at the front desk", "Pooja at reception"];
+const PHARMACY_CONTACTS = ["Suresh at the counter", "Manjunath at the counter", "the pharmacist", "Imran at the counter"];
+const BLOOD_CONTACTS = ["Dr. Kumar", "the lab technician", "Sister Grace"];
+const PERSONAS: Persona[] = ["patient", "brisk", "chatty", "hindi", "kannada"];
+
+function toPlace(f: FoundPlace): Place {
+  const r = (salt: number) => hash01(f.osmId, salt);
+  const kind: PlaceKind = f.category;
+  const offers: NeedKind[] =
+    kind === "hospital"
+      ? ["ICU", "ER", "OXYGEN", "MEDICINE", ...(r(1) < 0.7 ? (["ICU_VENTILATOR"] as NeedKind[]) : []), ...(r(2) < 0.45 ? (["NICU"] as NeedKind[]) : []), ...(r(3) < 0.4 ? (["BLOOD"] as NeedKind[]) : [])]
+      : kind === "pharmacy"
+        ? ["MEDICINE", ...(r(4) < 0.45 ? (["OXYGEN"] as NeedKind[]) : [])]
+        : ["BLOOD"];
+  const pool = kind === "hospital" ? HOSPITAL_CONTACTS : kind === "pharmacy" ? PHARMACY_CONTACTS : BLOOD_CONTACTS;
+  return {
+    id: `osm-${f.osmId.replace("/", "-")}`,
+    name: f.name,
+    kind,
+    lat: f.lat,
+    lng: f.lng,
+    area: f.area,
+    phone: f.phone,
+    persona: PERSONAS[Math.floor(r(5) * PERSONAS.length)],
+    offers,
+    busyness: 0.35 + r(6) * 0.4,
+    contacts: [pool[Math.floor(r(7) * pool.length)], pool[Math.floor(r(8) * pool.length)]],
+    real: true,
+  };
+}
+
+/** Straight-line based estimate, used when road routing is unavailable. */
+function estimate(origin: Origin, p: Place): PlannedCall {
+  const km = roadKm(origin.lat, origin.lng, p.lat, p.lng);
+  return { place: p, distanceKm: km, etaMin: etaMinutes(km), byRoad: false };
+}
+
+function demoPlaces(need: NeedKind, origin: Origin, wide: boolean): PlannedCall[] {
+  const withNeed = DEMO_PLACES.filter((p) => p.offers.includes(need) || (need !== "BLOOD" && p.kind === "hospital"));
+  return withNeed
+    .map((p) => estimate(origin, p))
+    .sort((a, b) => a.distanceKm - b.distanceKm)
+    .slice(0, wide ? 20 : CALL_COUNT);
+}
+
+/** Real places near the origin, nearest by road first. Never throws: falls back to demo places. */
+export async function planCalls(need: NeedKind, origin: Origin, wide = false, offline = false): Promise<{ calls: PlannedCall[]; source: "osm" | "demo" }> {
+  if (offline) return { calls: demoPlaces(need, origin, wide), source: "demo" };
+  try {
+    const radius = wide ? 9 : 4.5;
+    const found: FoundPlace[] = [];
+    for (const q of QUERIES[need]) found.push(...(await searchNearby(q, origin, radius)));
+    // De-duplicate (same name close together) and keep the nearest few.
+    const seen = new Set<string>();
+    const unique = found.filter((f) => {
+      const key = f.name.toLowerCase().replace(/[^a-z]/g, "").slice(0, 18);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const limit = wide ? 20 : CALL_COUNT;
+    const nearest = unique
+      .map(toPlace)
+      .sort((a, b) => haversineKm(origin.lat, origin.lng, a.lat, a.lng) - haversineKm(origin.lat, origin.lng, b.lat, b.lng))
+      .slice(0, limit + 4);
+    if (nearest.length < 4) return { calls: demoPlaces(need, origin, wide), source: "demo" };
+
+    let planned: PlannedCall[];
+    try {
+      const legs = await roadTable(origin, nearest);
+      planned = nearest.map((p, i) => {
+        const leg = legs[i];
+        return leg ? { place: p, distanceKm: leg.km, etaMin: leg.min, byRoad: true } : estimate(origin, p);
+      });
+    } catch {
+      planned = nearest.map((p) => estimate(origin, p));
+    }
+    return { calls: planned.sort((a, b) => a.etaMin - b.etaMin).slice(0, limit), source: "osm" };
+  } catch (e) {
+    console.warn("OpenStreetMap lookup failed, using demo places:", (e as Error).message);
+    return { calls: demoPlaces(need, origin, wide), source: "demo" };
+  }
+}

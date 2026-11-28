@@ -29,6 +29,15 @@ const WORDS: [string, string][] = [
   ["ಜಯನಗರ", "Jayanagar"],
   ["ಹೆಬ್ಬಾಳ", "Hebbal"], ["ಹೆಬ್ಬಾಳ್", "Hebbal"],
   ["ಎಲೆಕ್ಟ್ರಾನಿಕ್ ಸಿಟಿ", "Electronic City"], ["ಎಲೆಕ್ಟ್ರಾನಿಕ್ಸ್ ಸಿಟಿ", "Electronic City"],
+  // More Bangalore localities people often name (others go through transliteration + map search)
+  ["मल्लेश्वरम", "Malleshwaram"], ["मल्लेश्वरम्", "Malleshwaram"], ["ಮಲ್ಲೇಶ್ವರಂ", "Malleshwaram"], ["ಮಲ್ಲೇಶ್ವರ", "Malleshwaram"],
+  ["बीटीएम लेआउट", "BTM Layout"], ["बीटीएम", "BTM Layout"], ["ಬಿಟಿಎಂ ಲೇಔಟ್", "BTM Layout"], ["ಬಿಟಿಎಂ", "BTM Layout"],
+  ["येलहंका", "Yelahanka"], ["यलहंका", "Yelahanka"], ["ಯಲಹಂಕ", "Yelahanka"],
+  ["बसवनगुडी", "Basavanagudi"], ["ಬಸವನಗುಡಿ", "Basavanagudi"], ["राजाजीनगर", "Rajajinagar"], ["ರಾಜಾಜಿನಗರ", "Rajajinagar"],
+  ["बनशंकरी", "Banashankari"], ["ಬನಶಂಕರಿ", "Banashankari"], ["जेपी नगर", "JP Nagar"], ["ಜೆಪಿ ನಗರ", "JP Nagar"],
+  ["शिवाजीनगर", "Shivajinagar"], ["ಶಿವಾಜಿನಗರ", "Shivajinagar"], ["सदाशिवनगर", "Sadashivanagar"], ["ಸದಾಶಿವನಗರ", "Sadashivanagar"],
+  ["विजयनगर", "Vijayanagar"], ["ವಿಜಯನಗರ", "Vijayanagar"], ["येशवंतपुर", "Yeshwanthpur"], ["ಯಶವಂತಪುರ", "Yeshwanthpur"],
+  ["सरजापुर", "Sarjapur"], ["ಸರ್ಜಾಪುರ", "Sarjapur"], ["मैजेस्टिक", "Majestic"], ["ಮೆಜೆಸ್ಟಿಕ್", "Majestic"],
   // Medical and common English loanwords
   ["एनआईसीयू", "NICU"], ["एन आई सी यू", "NICU"], ["आईसीयू", "ICU"], ["आई सी यू", "ICU"],
   ["ಎನ್ಐಸಿಯು", "NICU"], ["ಐಸಿಯು", "ICU"], ["ಐ ಸಿ ಯು", "ICU"],
@@ -41,6 +50,12 @@ const WORDS: [string, string][] = [
   ["डॉक्टर", "Doctor"], ["डाक्टर", "Doctor"], ["ಡಾಕ್ಟರ್", "Doctor"], ["सिस्टर", "Sister"], ["ಸಿಸ್ಟರ್", "Sister"],
   ["कॉल", "call"], ["ಕಾಲ್", "call"], ["व्हाट्सएप", "whatsapp"], ["ವಾಟ್ಸಾಪ್", "whatsapp"], ["शेयर", "share"], ["ಶೇರ್", "share"],
   ["इंश्योरेंस", "insurance"], ["ಇನ್ಶೂರೆನ್ಸ್", "insurance"], ["ट्रांसफर", "transfer"], ["ಟ್ರಾನ್ಸ್ಫರ್", "transfer"],
+  ["ऑक्सीजन", "oxygen"], ["आक्सीजन", "oxygen"], ["ಆಕ್ಸಿಜನ್", "oxygen"], ["सिलेंडर", "cylinder"], ["सिलिंडर", "cylinder"], ["ಸಿಲಿಂಡರ್", "cylinder"],
+  ["खून", "blood"], ["रक्त", "blood"], ["ಬ್ಲಡ್", "blood"], ["ರಕ್ತ", "blood"], ["ब्लड", "blood"], ["प्लेटलेट्स", "platelets"],
+  ["पॉजिटिव", "positive"], ["पॉज़िटिव", "positive"], ["नेगेटिव", "negative"], ["ಪಾಸಿಟಿವ್", "positive"], ["ನೆಗೆಟಿವ್", "negative"],
+  ["दवाई", "medicine"], ["दवा", "medicine"], ["ಔಷಧಿ", "medicine"], ["ಔಷಧ", "medicine"], ["इंजेक्शन", "injection"], ["ಇಂಜೆಕ್ಷನ್", "injection"],
+  ["एपिपेन", "epipen"], ["एड्रेनालाईन", "adrenaline"], ["ಅಡ್ರಿನಾಲಿನ್", "adrenaline"], ["एंटीवेनम", "antivenom"], ["ಆಂಟಿವೆನಮ್", "antivenom"], ["इंसुलिन", "insulin"], ["ಇನ್ಸುಲಿನ್", "insulin"],
+  ["सांप", "snake"], ["साँप", "snake"], ["ಹಾವು", "snake"], ["अस्पताल", "hospital"], ["ಆಸ್ಪತ್ರೆ", "hospital"],
   ["साल", "saal"], ["ಘಂಟೆ", "ghante"], ["ಗಂಟೆ", "ghante"], ["घंटे", "ghante"], ["घंटा", "ghanta"],
 ].sort((a, b) => b[0].length - a[0].length) as [string, string][];
 

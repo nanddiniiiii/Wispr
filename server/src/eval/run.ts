@@ -3,7 +3,8 @@
  * Runs ~1,000 simulated hospital calls at full speed and checks every final status
  * against the simulator's hidden truth, which the classifier never sees.
  */
-import { AREAS, type BedType, type CallStatus } from "@swarm/shared";
+import { AREAS, type CallStatus, type NeedKind } from "@swarm/shared";
+import { planCalls } from "../geo/places";
 import { Swarm } from "../calls/swarm";
 import { rulesClassifier } from "../classify";
 import { makeRng, pick } from "../lib/rng";
@@ -32,9 +33,22 @@ async function main() {
   const failures: string[] = [];
 
   while (calls < TARGET) {
-    const bedType = pick(rng, ["ICU", "ICU_VENTILATOR", "NICU", "ICU_VENTILATOR"] as BedType[]);
+    const need = pick(rng, ["ICU", "ICU_VENTILATOR", "NICU", "ER", "OXYGEN", "BLOOD", "MEDICINE"] as NeedKind[]);
+    const area = pick(rng, AREAS);
+    const request = {
+      need,
+      needDetail: need === "BLOOD" ? pick(rng, ["O negative", "B positive", "AB negative"]) : need === "MEDICINE" ? pick(rng, ["adrenaline (EpiPen)", "snake antivenom", "insulin"]) : undefined,
+      origin: { lat: area.lat, lng: area.lng, label: area.name },
+      lang: "en" as const,
+      condition: "heart patient",
+      patientAge: 64,
+      seed: Math.floor(rng() * 1e9),
+    };
+    // Offline: the eval uses the built-in demo places so it needs no network and is repeatable.
+    const { calls: planned } = await planCalls(need, request.origin, false, true);
     const swarm = new Swarm(
-      { bedType, areaId: pick(rng, AREAS).id, lang: "en", condition: "heart patient", patientAge: 64, seed: Math.floor(rng() * 1e9) },
+      request,
+      planned,
       rulesClassifier,
       { speed: 0, retryWaitMs: 0 },
       { onUpdate() {}, onFirstBed() {}, onDone() {} },

@@ -1,4 +1,4 @@
-import type { BedType, Lang } from "@swarm/shared";
+import { needText, type Lang, type NeedKind } from "@swarm/shared";
 
 /**
  * Everything the app SAYS to the user.
@@ -29,17 +29,18 @@ export const shown = (ph: Phrase, lang: Lang) => ph[lang];
 /** Romanised fallback for speaking. */
 export const roman = (ph: Phrase, lang: Lang) => (lang === "hi" ? ph.hiR : lang === "kn" ? ph.knR : ph.en);
 
-const BED: Record<"en" | "hi" | "kn" | "hiR" | "knR", Record<BedType, string>> = {
-  en: { ICU: "an ICU bed", ICU_VENTILATOR: "an ICU bed with a ventilator", NICU: "a NICU bed" },
-  hi: { ICU: "ICU बेड", ICU_VENTILATOR: "वेंटिलेटर वाला ICU बेड", NICU: "NICU बेड" },
-  kn: { ICU: "ICU ಬೆಡ್", ICU_VENTILATOR: "ವೆಂಟಿಲೇಟರ್ ಇರುವ ICU ಬೆಡ್", NICU: "NICU ಬೆಡ್" },
-  hiR: { ICU: "ICU bed", ICU_VENTILATOR: "ventilator wala ICU bed", NICU: "NICU bed" },
-  knR: { ICU: "ICU bed", ICU_VENTILATOR: "ventilator iruva ICU bed", NICU: "NICU bed" },
-};
+/** The need in every form ("an ICU bed", "O negative खून", ...). */
+const N = (need: NeedKind, d?: string) => ({
+  en: needText(need, "en", d),
+  hi: needText(need, "hi", d),
+  kn: needText(need, "kn", d),
+  hiR: needText(need, "hiR", d),
+  knR: needText(need, "knR", d),
+});
 
 export const SAY = {
-  hint: p("Tell me what bed you need and where.", "बताइए कौन-सा बेड चाहिए और कहाँ।", "ಯಾವ ಬೆಡ್ ಬೇಕು, ಎಲ್ಲಿ ಅಂತ ಹೇಳಿ.", "Bataiye kaunsa bed chahiye aur kahan.", "Yaava bed beku, elli antha heli."),
-  whichArea: p("Which area are you in?", "आप किस इलाक़े में हैं?", "ನೀವು ಯಾವ ಏರಿಯಾದಲ್ಲಿ ಇದ್ದೀರಿ?", "Aap kis ilaake mein hain?", "Neevu yaava area alli iddira?"),
+  hint: p("Tell me what you need and where.", "बताइए क्या चाहिए और कहाँ।", "ಏನು ಬೇಕು, ಎಲ್ಲಿ ಅಂತ ಹೇಳಿ.", "Bataiye kya chahiye aur kahan.", "Enu beku, elli antha heli."),
+  whichArea: p("Which area are you in? Or say near me.", "आप किस इलाक़े में हैं? या बोलिए मेरे पास।", "ನೀವು ಯಾವ ಏರಿಯಾದಲ್ಲಿ ಇದ್ದೀರಿ? ಅಥವಾ ನನ್ನ ಹತ್ತಿರ ಅನ್ನಿ.", "Aap kis ilaake mein hain? Ya boliye mere paas.", "Neevu yaava area alli iddira? Athava nanna hattira anni."),
   noisy: p(
     "Sorry, it's noisy. Please say just the area name.",
     "माफ़ कीजिए, बहुत शोर है। सिर्फ़ इलाक़े का नाम बोलिए।",
@@ -48,17 +49,44 @@ export const SAY = {
     "Kshamisi, thumba gaddala ide. Area hesaru maatra heli.",
   ),
   noArea: p("I couldn't find that area. Please pick one.", "वह इलाक़ा नहीं मिला। एक चुनिए।", "ಆ ಏರಿಯಾ ಸಿಗಲಿಲ್ಲ. ಒಂದನ್ನು ಆರಿಸಿ.", "Woh ilaaka nahi mila. Ek chuniye.", "Aa area sigalilla. Ondannu aarisi."),
-  confirm: (bed: BedType, area: string) =>
+  confirm: (need: NeedKind, detail: string | undefined, area: string) => {
+    const n = N(need, detail);
+    return p(
+      `Searching for ${n.en} near ${area}. Starting calls now.`,
+      `${area} के पास ${n.hi} ढूँढ रहा हूँ। कॉल शुरू कर रहा हूँ।`,
+      `${area} ಹತ್ತಿರ ${n.kn} ಹುಡುಕುತ್ತಿದ್ದೇನೆ. ಕರೆಗಳನ್ನು ಶುರು ಮಾಡುತ್ತಿದ್ದೇನೆ.`,
+      `${area} ke paas ${n.hiR} dhoondh raha hoon. Calls shuru kar raha hoon.`,
+      `${area} hattira ${n.knR} hudukuttiddene. Calls shuru maaduttiddene.`,
+    );
+  },
+  finding: (place: string) =>
+    p(`Finding ${place} on the map.`, `${place} नक्शे पर ढूँढ रहा हूँ।`, `${place} ನಕ್ಷೆಯಲ್ಲಿ ಹುಡುಕುತ್ತಿದ್ದೇನೆ.`, `${place} map par dhoondh raha hoon.`, `${place} map alli hudukuttiddene.`),
+  locating: p("Getting your location.", "आपकी लोकेशन ले रहा हूँ।", "ನಿಮ್ಮ ಸ್ಥಳ ಪಡೆಯುತ್ತಿದ್ದೇನೆ.", "Aapki location le raha hoon.", "Nimma location padeyuttiddene."),
+  notFound: (place: string) =>
     p(
-      `Searching for ${BED.en[bed]} near ${area}. Starting calls now.`,
-      `${area} के पास ${BED.hi[bed]} ढूँढ रहा हूँ। कॉल शुरू कर रहा हूँ।`,
-      `${area} ಹತ್ತಿರ ${BED.kn[bed]} ಹುಡುಕುತ್ತಿದ್ದೇನೆ. ಕರೆಗಳನ್ನು ಶುರು ಮಾಡುತ್ತಿದ್ದೇನೆ.`,
-      `${area} ke paas ${BED.hiR[bed]} dhoondh raha hoon. Calls shuru kar raha hoon.`,
-      `${area} hattira ${BED.knR[bed]} hudukuttiddene. Calls shuru maaduttiddene.`,
+      `I couldn't find ${place}. Say a nearby landmark or area, or use your location.`,
+      `${place} नहीं मिला। पास का कोई इलाक़ा या लैंडमार्क बोलिए, या अपनी लोकेशन इस्तेमाल कीजिए।`,
+      `${place} ಸಿಗಲಿಲ್ಲ. ಹತ್ತಿರದ ಏರಿಯಾ ಅಥವಾ ಲ್ಯಾಂಡ್‌ಮಾರ್ಕ್ ಹೇಳಿ, ಅಥವಾ ನಿಮ್ಮ ಸ್ಥಳ ಬಳಸಿ.`,
+      `${place} nahi mila. Paas ka koi ilaaka ya landmark boliye, ya apni location use kijiye.`,
+      `${place} sigalilla. Hattirada area athava landmark heli, athava nimma location balasi.`,
     ),
+  locationOff: p(
+    "I couldn't get your location. Please say the area name.",
+    "आपकी लोकेशन नहीं मिली। इलाक़े का नाम बोलिए।",
+    "ನಿಮ್ಮ ಸ್ಥಳ ಸಿಗಲಿಲ್ಲ. ಏರಿಯಾ ಹೆಸರು ಹೇಳಿ.",
+    "Aapki location nahi mili. Ilaake ka naam boliye.",
+    "Nimma location sigalilla. Area hesaru heli.",
+  ),
+  noPlaces: p(
+    "I couldn't find any places to call there. Try a nearby area.",
+    "वहाँ कॉल करने के लिए कोई जगह नहीं मिली। पास का इलाक़ा बोलिए।",
+    "ಅಲ್ಲಿ ಕರೆ ಮಾಡಲು ಯಾವ ಸ್ಥಳವೂ ಸಿಗಲಿಲ್ಲ. ಹತ್ತಿರದ ಏರಿಯಾ ಹೇಳಿ.",
+    "Wahan call karne ke liye koi jagah nahi mili. Paas ka ilaaka boliye.",
+    "Alli call maadalu yaava sthala sigalilla. Hattirada area heli.",
+  ),
   cancelled: p("Okay, cancelled.", "ठीक है, रद्द कर दिया।", "ಸರಿ, ರದ್ದು ಮಾಡಿದೆ.", "Theek hai, cancel kar diya.", "Sari, raddu maadide."),
   whatChange: p("Okay. Tell me the area again.", "ठीक है। इलाक़ा फिर से बोलिए।", "ಸರಿ. ಏರಿಯಾ ಮತ್ತೆ ಹೇಳಿ.", "Theek hai. Ilaaka phir se boliye.", "Sari. Area matte heli."),
-  firstBed: p("Found one bed already, still checking others.", "एक बेड मिल गया, बाक़ी देख रहा हूँ।", "ಒಂದು ಬೆಡ್ ಸಿಕ್ಕಿದೆ, ಉಳಿದವನ್ನು ನೋಡುತ್ತಿದ್ದೇನೆ.", "Ek bed mil gaya, baaki dekh raha hoon.", "Ondu bed sikkide, ulidavannu noduttiddene."),
+  firstBed: p("Found one already, still checking others.", "एक जगह मिल गई, बाक़ी देख रहा हूँ।", "ಒಂದು ಸಿಕ್ಕಿದೆ, ಉಳಿದವನ್ನು ನೋಡುತ್ತಿದ್ದೇನೆ.", "Ek jagah mil gayi, baaki dekh raha hoon.", "Ondu sikkide, ulidavannu noduttiddene."),
   stopped: p("Stopped all calls.", "सारी कॉल रोक दीं।", "ಎಲ್ಲ ಕರೆಗಳನ್ನು ನಿಲ್ಲಿಸಿದೆ.", "Saari calls rok di.", "Ella karegalannu nillisidene."),
   emergency: p(
     "Call 108 now for an ambulance. I'll keep searching for a bed.",
@@ -68,11 +96,11 @@ export const SAY = {
     "Eegale ambulance gaagi 108 ge kare maadi. Naanu bed hudukuttale iruttene.",
   ),
   noBeds: p(
-    "No ICU beds nearby. Search a bigger area?",
-    "पास में कोई ICU बेड नहीं मिला। बड़े इलाक़े में खोजूँ?",
-    "ಹತ್ತಿರ ಯಾವ ICU ಬೆಡ್ ಸಿಗಲಿಲ್ಲ. ದೊಡ್ಡ ಪ್ರದೇಶದಲ್ಲಿ ಹುಡುಕಲೇ?",
-    "Paas mein koi ICU bed nahi mila. Bade ilaake mein khojoon?",
-    "Hattira yaava ICU bed sigalilla. Dodda pradeshadalli hudukale?",
+    "Nothing available nearby right now. Search a bigger area?",
+    "पास में अभी कुछ उपलब्ध नहीं। बड़े इलाक़े में खोजूँ?",
+    "ಹತ್ತಿರ ಈಗ ಏನೂ ಲಭ್ಯವಿಲ್ಲ. ದೊಡ್ಡ ಪ್ರದೇಶದಲ್ಲಿ ಹುಡುಕಲೇ?",
+    "Paas mein abhi kuch available nahi. Bade ilaake mein khojoon?",
+    "Hattira eega enu illa. Dodda pradeshadalli hudukale?",
   ),
   nextPrompt: p(
     "Say call the first one, directions, or search a bigger area.",
@@ -83,27 +111,27 @@ export const SAY = {
   ),
   holding: (name: string) =>
     p(
-      `Calling ${name} to hold the bed.`,
-      `${name} को बेड रोकने के लिए कॉल कर रहा हूँ।`,
-      `ಬೆಡ್ ಹಿಡಿದಿಡಲು ${name} ಗೆ ಕರೆ ಮಾಡುತ್ತಿದ್ದೇನೆ.`,
-      `${name} ko bed rokne ke liye call kar raha hoon.`,
-      `Bed hidididalu ${name} ge kare maaduttiddene.`,
+      `Calling ${name} to reserve it for you.`,
+      `${name} को आपके लिए रखवाने के लिए कॉल कर रहा हूँ।`,
+      `ನಿಮಗಾಗಿ ಕಾಯ್ದಿರಿಸಲು ${name} ಗೆ ಕರೆ ಮಾಡುತ್ತಿದ್ದೇನೆ.`,
+      `${name} ko aapke liye rakhwane ke liye call kar raha hoon.`,
+      `Nimagaagi kaaydirisalu ${name} ge kare maaduttiddene.`,
     ),
   kept: (name: string, contact?: string) =>
     p(
-      `${name} is keeping the bed.${contact ? ` Ask for ${contact}.` : ""} Directions are on your screen.`,
-      `${name} बेड रख रहा है।${contact ? ` ${contact} से मिलिए।` : ""} रास्ता स्क्रीन पर है।`,
-      `${name} ಬೆಡ್ ಹಿಡಿದಿಟ್ಟಿದೆ.${contact ? ` ${contact} ಅವರನ್ನು ಕೇಳಿ.` : ""} ದಾರಿ ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿದೆ.`,
-      `${name} bed rakh raha hai.${contact ? ` ${contact} se miliye.` : ""} Raasta screen par hai.`,
-      `${name} bed hididittide.${contact ? ` ${contact} avarannu keli.` : ""} Daari screen alli ide.`,
+      `${name} is keeping it for you.${contact ? ` Ask for ${contact}.` : ""} Directions are on your screen.`,
+      `${name} आपके लिए रख रहा है।${contact ? ` ${contact} से मिलिए।` : ""} रास्ता स्क्रीन पर है।`,
+      `${name} ನಿಮಗಾಗಿ ಹಿಡಿದಿಟ್ಟಿದೆ.${contact ? ` ${contact} ಅವರನ್ನು ಕೇಳಿ.` : ""} ದಾರಿ ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿದೆ.`,
+      `${name} aapke liye rakh raha hai.${contact ? ` ${contact} se miliye.` : ""} Raasta screen par hai.`,
+      `${name} nimagaagi hididittide.${contact ? ` ${contact} avarannu keli.` : ""} Daari screen alli ide.`,
     ),
   gone: (next?: string) =>
     p(
-      `That bed was just taken.${next ? ` Should I call ${next}?` : " Should I search a bigger area?"}`,
-      `वह बेड अभी भर गया।${next ? ` क्या ${next} को कॉल करूँ?` : " बड़े इलाक़े में खोजूँ?"}`,
-      `ಆ ಬೆಡ್ ಈಗಷ್ಟೇ ಹೋಯಿತು.${next ? ` ${next} ಗೆ ಕರೆ ಮಾಡಲೇ?` : " ದೊಡ್ಡ ಪ್ರದೇಶದಲ್ಲಿ ಹುಡುಕಲೇ?"}`,
-      `Woh bed abhi bhar gaya.${next ? ` Kya ${next} ko call karoon?` : " Bade ilaake mein khojoon?"}`,
-      `Aa bed eegashte hoyitu.${next ? ` ${next} ge kare maadale?` : " Dodda pradeshadalli hudukale?"}`,
+      `That one was just taken.${next ? ` Should I call ${next}?` : " Should I search a bigger area?"}`,
+      `वह अभी चला गया।${next ? ` क्या ${next} को कॉल करूँ?` : " बड़े इलाक़े में खोजूँ?"}`,
+      `ಅದು ಈಗಷ್ಟೇ ಹೋಯಿತು.${next ? ` ${next} ಗೆ ಕರೆ ಮಾಡಲೇ?` : " ದೊಡ್ಡ ಪ್ರದೇಶದಲ್ಲಿ ಹುಡುಕಲೇ?"}`,
+      `Woh abhi chala gaya.${next ? ` Kya ${next} ko call karoon?` : " Bade ilaake mein khojoon?"}`,
+      `Adu eegashte hoyitu.${next ? ` ${next} ge kare maadale?` : " Dodda pradeshadalli hudukale?"}`,
     ),
   unconfirmed: p(
     "I couldn't confirm the bed. Please call them directly.",
@@ -122,6 +150,7 @@ export interface OptionInfo {
   name: string;
   area: string;
   km: number;
+  min: number;
   status: string;
   contact?: string;
   timeHint?: string;
@@ -134,11 +163,11 @@ export function summaryPhrase(options: OptionInfo[]): Phrase {
   const parts = options.map((o): Phrase => {
     if (o.status === "AVAILABLE") {
       return p(
-        `${o.name}, ${o.area}, ${o.km} kilometres, has a bed${o.contact ? `, ask for ${o.contact}` : ""}.`,
-        `${o.name}, ${o.area}, ${o.km} किलोमीटर, बेड खाली है${o.contact ? `, ${o.contact} से मिलिए` : ""}।`,
-        `${o.name}, ${o.area}, ${o.km} ಕಿಲೋಮೀಟರ್, ಬೆಡ್ ಇದೆ${o.contact ? `, ${o.contact} ಅವರನ್ನು ಕೇಳಿ` : ""}.`,
-        `${o.name}, ${o.area}, ${o.km} kilometre, bed khaali hai${o.contact ? `, ${o.contact} se miliye` : ""}.`,
-        `${o.name}, ${o.area}, ${o.km} kilometre, bed ide${o.contact ? `, ${o.contact} avarannu keli` : ""}.`,
+        `${o.name}, ${o.min} minutes away, has it${o.contact ? `, ask for ${o.contact}` : ""}.`,
+        `${o.name}, ${o.min} मिनट दूर, उपलब्ध है${o.contact ? `, ${o.contact} से मिलिए` : ""}।`,
+        `${o.name}, ${o.min} ನಿಮಿಷ ದೂರ, ಲಭ್ಯವಿದೆ${o.contact ? `, ${o.contact} ಅವರನ್ನು ಕೇಳಿ` : ""}.`,
+        `${o.name}, ${o.min} minute door, available hai${o.contact ? `, ${o.contact} se miliye` : ""}.`,
+        `${o.name}, ${o.min} nimisha doora, available ide${o.contact ? `, ${o.contact} avarannu keli` : ""}.`,
       );
     }
     if (o.note?.startsWith("Unclear")) {
@@ -153,10 +182,10 @@ export function summaryPhrase(options: OptionInfo[]): Phrase {
     if (o.note && !o.note.startsWith("May have")) {
       return p(
         `${o.name}: ${o.note.toLowerCase()}.`,
-        `${o.name}: दूसरी तरह का बेड खाली है।`,
-        `${o.name}: ಬೇರೆ ರೀತಿಯ ಬೆಡ್ ಖಾಲಿ ಇದೆ.`,
-        `${o.name}: doosri tarah ka bed khaali hai.`,
-        `${o.name}: bere reetiya bed khaali ide.`,
+        `${o.name}: कुछ मिलता-जुलता उपलब्ध है।`,
+        `${o.name}: ಸ್ವಲ್ಪ ಬೇರೆ ರೀತಿಯದು ಲಭ್ಯವಿದೆ.`,
+        `${o.name}: kuch milta-julta available hai.`,
+        `${o.name}: swalpa bere reetiyadu available ide.`,
       );
     }
     const h = o.timeHint?.match(/\d+/)?.[0];
@@ -170,6 +199,6 @@ export function summaryPhrase(options: OptionInfo[]): Phrase {
   });
   const head = options.some((o) => o.status === "AVAILABLE")
     ? p("Here's what I found.", "यह मिला।", "ಇದು ಸಿಕ್ಕಿತು.", "Yeh mila.", "Idu sikkitu.")
-    : p("No bed is free right now, but:", "अभी कोई बेड खाली नहीं, लेकिन:", "ಈಗ ಯಾವ ಬೆಡ್ ಖಾಲಿ ಇಲ್ಲ, ಆದರೆ:", "Abhi koi bed khaali nahi, lekin:", "Eega yaava bed khaali illa, aadare:");
+    : p("Nothing is available right now, but:", "अभी कुछ उपलब्ध नहीं, लेकिन:", "ಈಗ ಏನೂ ಲಭ್ಯವಿಲ್ಲ, ಆದರೆ:", "Abhi kuch available nahi, lekin:", "Eega enu illa, aadare:");
   return join(head, ...parts);
 }

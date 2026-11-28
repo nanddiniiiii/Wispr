@@ -1,12 +1,19 @@
-import { AREAS, type Area, type BedType, type Lang } from "@swarm/shared";
+import { AREAS, type Area, type Lang, type NeedKind } from "@swarm/shared";
 import { guessAreas, similarity } from "./fuzzy";
 import { toLatin } from "./translit";
 
 export type Command = "STOP" | "CALL_FIRST" | "CALL_NUMBER" | "DIRECTIONS" | "WIDER" | "SHARE" | "YES" | "NO" | "REPEAT";
 
 export interface Understanding {
-  bedType?: BedType;
+  need?: NeedKind;
+  /** Blood group or medicine name. */
+  needDetail?: string;
+  /** A known area matched by fuzzy spelling ("Vaitfield" -> Whitefield). */
   areaId?: string;
+  /** Free-text place to look up on the map ("Malleshwaram 8th cross", "Manyata Tech Park"). */
+  placeText?: string;
+  /** "near me", "mere paas", "nanna hattira": use the phone's location. */
+  nearMe: boolean;
   /** Area mentioned but negated, e.g. "not Whitefield, Marathahalli" */
   rejectedAreaId?: string;
   condition?: string;
@@ -66,10 +73,81 @@ function findMentions(text: string): Mention[] {
   return [...best.values()].sort((a, b) => a.index - b.index);
 }
 
-function bedTypeOf(t: string): BedType | undefined {
-  if (has(t, /\b(nicu|n i c u|newborn|new born|neonatal|premature|baby|infant|navjaat|maguvige|kandamma)\b/)) return "NICU";
-  if (has(t, /\b(ventilator|venti|vent|breathing machine|life support|oxygen support)\b/)) return "ICU_VENTILATOR";
-  if (has(t, /\b(icu|i c u|intensive|critical care|ccu|iccu)\b/)) return "ICU";
+const MEDICINES: [RegExp, string][] = [
+  [/\b(epi ?pen|adrenaline|adrenalin|epinephrine)\b/, "adrenaline (EpiPen)"],
+  [/\b(anti ?venom|antivenin|anti snake venom|asv)\b/, "snake antivenom"],
+  [/\b(anti ?rabies|rabies vaccine|rabies injection)\b/, "rabies vaccine"],
+  [/\b(insulin)\b/, "insulin"],
+  [/\b(naloxone|narcan)\b/, "naloxone"],
+  [/\b(atropine)\b/, "atropine"],
+  [/\b(salbutamol|asthalin|inhaler|nebuli[sz]er)\b/, "salbutamol inhaler"],
+  [/\b(remdesivir)\b/, "remdesivir"],
+  [/\b(tetanus|tt injection)\b/, "tetanus injection"],
+  [/\b(thrombolytic|tenecteplase|alteplase)\b/, "tenecteplase"],
+];
+
+const BLOOD_GROUP = /\b(ab|a|b|o)\s*(\+|-|\bpositive\b|\bnegative\b|\bpos\b|\bneg\b|\bplus\b|\bminus\b)\s*(ve\b)?/i;
+
+function bloodGroupOf(raw: string): string | undefined {
+  const m = raw.toLowerCase().match(BLOOD_GROUP);
+  if (!m) return undefined;
+  const sign = /\+|pos|plus/.test(m[2]) ? "positive" : "negative";
+  return `${m[1].toUpperCase()} ${sign}`;
+}
+
+/** What is needed: a bed type, oxygen, blood (with group) or a medicine (with name). */
+function needOf(t: string, raw: string): { need?: NeedKind; detail?: string } {
+  if (has(t, /\b(nicu|n i c u|newborn|new born|neonatal|premature|navjaat|maguvige|kandamma)\b/)) return { need: "NICU" };
+  if (has(t, /\b(ventilator|venti|vent|breathing machine|life support)\b/)) return { need: "ICU_VENTILATOR" };
+  if (has(t, /\b(icu|i c u|intensive|critical care|ccu|iccu)\b/)) return { need: "ICU" };
+  for (const [re, name] of MEDICINES) if (re.test(t)) return { need: "MEDICINE", detail: name };
+  if (has(t, /\b(blood|khoon|khun|rakt|rakta|platelets?|donor)\b/) || BLOOD_GROUP.test(raw.toLowerCase())) {
+    if (has(t, /\b(blood|khoon|khun|rakt|rakta|platelets?|donor)\b/)) return { need: "BLOOD", detail: bloodGroupOf(raw) };
+  }
+  if (has(t, /\b(oxygen|o2|oksijan|cylinder|concentrator|silendar)\b/)) return { need: "OXYGEN" };
+  if (has(t, /\b(medicine|medicines|tablet|tablets|injection|dawa|dawai|davai|aushadhi|aushadha|drug)\b/)) return { need: "MEDICINE" };
+  if (has(t, /\b(emergency room|emergency bed|casualty|er bed|trauma|emergency ward|emarjensi)\b/)) return { need: "ER" };
+  if (has(t, /\b(bed|admit|admission|hospital)\b/)) return { need: "ER" };
+  return {};
+}
+
+const NEAR_ME = /\b(near me|nearby|near by|around me|my location|current location|where i am|mere paas|mere pass|mere aas paas|aas paas|yahan|nanna hattira|illi hattira|hattiradalli|nearest)\b/;
+
+const STOP_WORDS = new Set(
+  "a an the my our me i we us please urgent urgently now right asap quickly fast immediately need needs want looking for find get bed beds icu nicu ventilator oxygen cylinder blood medicine hospital hospitals pharmacy area place mujhe hume humein chahiye chahie jaldi abhi koi ek bed beku nanage bega eega yaava any some is are be there here road".split(" "),
+);
+
+function cleanPlace(p: string): string | undefined {
+  const words = p
+    .replace(/[^\p{L}\p{N}\s.'&-]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  while (words.length && STOP_WORDS.has(words[0].toLowerCase())) words.shift();
+  while (words.length && STOP_WORDS.has(words[words.length - 1].toLowerCase())) words.pop();
+  const out = words.join(" ").trim();
+  return out.length >= 3 && !/^\d+$/.test(out) ? out : undefined;
+}
+
+/** The place the user mentioned, in their words, for the map lookup. */
+function placePhraseOf(text: string): string | undefined {
+  const t = text.replace(/\s+/g, " ");
+  // Corrections: "not Whitefield, Malleshwaram" / "no, Malleshwaram"
+  const corr = t.match(/^(?:no|not|nahi|nahin|illa|wrong|galat)\b[^,]*,\s*(.+)$/i) ?? t.match(/^.+?\b(?:nahi|nahin|illa|alla|beda)\s*,\s*(.+)$/i);
+  if (corr) return cleanPlace(corr[1]);
+  // English: "near X", "in X", "at X", "around X"
+  const en = t.match(/\b(?:near|in|at|around|close to|next to|opposite|beside|from)\s+(.{3,50}?)(?=[,.;!?]|\s+(?:my|for|please|urgently|right now|now|asap|and|he|she|we|i|it|because|with)\b|$)/i);
+  if (en) {
+    const c = cleanPlace(en[1]);
+    if (c) return c;
+  }
+  // Hindi: "X ke paas", "X mein"; Kannada: "X hattira", "X alli"
+  const local = t.match(/((?:\S+\s+){0,3}?\S+)\s+(?:ke paas|ke pas|ke najdik|ke nazdik|ke aas paas|mein|me|hattira|hattiradalli|alli|nalli|bali)\b/i);
+  if (local) {
+    const c = cleanPlace(local[1]);
+    if (c) return c;
+  }
+  // A short reply that is just a place name ("Malleshwaram", "BTM Layout 2nd stage")
+  if (t.split(" ").length <= 5) return cleanPlace(t);
   return undefined;
 }
 
@@ -77,6 +155,8 @@ function conditionOf(t: string): string | undefined {
   const map: [RegExp, string][] = [
     [/heart attack|cardiac|chest pain|dil ka daura|heart/, "heart patient"],
     [/stroke|paralysis|lakwa/, "stroke patient"],
+    [/snake|saanp|haavu/, "snake bite patient"],
+    [/allerg|anaphyla|bee sting/, "patient with a severe allergic reaction"],
     [/accident|injur|fracture|head injury|bleeding/, "accident patient"],
     [/dengue|platelet/, "dengue patient"],
     [/breath|asthma|saans|usiru/, "patient with breathing trouble"],
@@ -147,12 +227,23 @@ export function understandRules(rawText: string, sttConfidence = 1): Understandi
   const ageMatch = t.match(/\b(\d{1,3})\s*(years?|yrs?|year old|saal|varsha|age)\b/) ?? t.match(/\bage\s*(\d{1,3})\b/);
   const emergency = has(t, /not breathing|stopped breathing|no pulse|unconscious|not responding|collapsed|fainted|saans nahi|behosh|usiru illa|prajne illa|heartbeat stopped/);
   const { command, optionIndex } = commandOf(t);
-  const bedType = bedTypeOf(t);
+  const { need, detail } = needOf(t, text);
+  const nearMe = NEAR_ME.test(t) && !areaId;
+  const placeText = nearMe || (command && command !== "NO") ? undefined : placePhraseOf(text);
+  // "not Whitefield, Malleshwaram": the known area was the one being rejected.
+  const isCorrection = /^(no|not|nahi|nahin|illa|wrong|galat)\b|\b(nahi|nahin|illa|alla|beda)\s*,/i.test(text.trim());
+  if (isCorrection && areaId && placeText && !findMentions(placeText).some((m) => m.area.id === areaId)) {
+    rejectedAreaId = areaId;
+    areaId = undefined;
+  }
 
-  const somethingSolid = Boolean(areaId || bedType || command || emergency);
+  const somethingSolid = Boolean(areaId || need || command || emergency || placeText);
   return {
-    bedType,
+    need,
+    needDetail: detail,
     areaId,
+    placeText,
+    nearMe,
     rejectedAreaId,
     condition: conditionOf(t),
     patientAge: ageMatch ? Number(ageMatch[1]) : undefined,

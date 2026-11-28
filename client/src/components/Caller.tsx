@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AREAS, areaById, hospitalById, type BedType, type Lang, type RankedOption } from "@swarm/shared";
+import { AREAS, NEED_SHORT, type Lang, type Place, type RankedOption } from "@swarm/shared";
 import { useController } from "../flow/useController";
 import { MicButton } from "./MicButton";
 import { SwarmMap } from "./SwarmMap";
@@ -46,20 +46,21 @@ export function Caller() {
   const elapsed = startedAt ? Math.max(0, Math.floor(((endedAt ?? now) - startedAt) / 1000)) : 0;
   const rankOf = useMemo(() => {
     const m = new Map<string, number>();
-    s.summary?.options.forEach((o, i) => m.set(o.hospitalId, i));
+    s.summary?.options.forEach((o, i) => m.set(o.placeId, i));
     return m;
   }, [s.summary]);
   const sortedCalls = useMemo(() => {
     if (!s.summary) return calls;
-    return [...calls].sort((a, b) => (rankOf.get(a.hospitalId) ?? 99) - (rankOf.get(b.hospitalId) ?? 99) || a.distanceKm - b.distanceKm);
+    return [...calls].sort((a, b) => (rankOf.get(a.placeId) ?? 99) - (rankOf.get(b.placeId) ?? 99) || a.etaMin - b.etaMin);
   }, [calls, s.summary, rankOf]);
 
-  const area = s.draft.areaId ? areaById(s.draft.areaId) : undefined;
+  const origin = s.draft.origin;
   const busy = s.phase === "swarming" || s.phase === "holding";
+  const panelPlace: Place | undefined = s.panelPlaceId ? s.calls[s.panelPlaceId]?.place : undefined;
 
   return (
     <div className="flex min-h-full flex-col">
-      <Header lang={L} onLang={c.setChipLang} testMode={s.testMode} onTest={c.toggleTestMode} interrupt={s.interruptByVoice} onInterrupt={c.toggleInterrupt} sounds={s.sounds} onSounds={c.toggleSounds} connected={s.connected} desks={s.desksOnline.length} />
+      <Header lang={L} onLang={c.setChipLang} testMode={s.testMode} onTest={c.toggleTestMode} interrupt={s.interruptByVoice} onInterrupt={c.toggleInterrupt} sounds={s.sounds} onSounds={c.toggleSounds} connected={s.connected} desks={s.desksOnline} />
 
       {s.emergency && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 bg-bad px-4 py-3 text-white">
@@ -97,10 +98,11 @@ export function Caller() {
             </div>
 
             {/* Request read-back chips */}
-            {(s.draft.areaId || s.draft.bedType) && s.phase !== "idle" && (
+            {(origin || s.draft.need) && s.phase !== "idle" && (
               <div className="mt-4 flex flex-wrap justify-center gap-2 text-xs">
-                {s.draft.bedType && <Chip>{BED_CHIP[s.draft.bedType][L]}</Chip>}
-                {area && <Chip>📍 {area.name}</Chip>}
+                {s.draft.need && <Chip>{NEED_SHORT[s.draft.need][L]}{s.draft.needDetail ? `: ${s.draft.needDetail}` : ""}</Chip>}
+                {origin && <Chip>📍 {origin.label}</Chip>}
+                {s.locating && <Chip>📍 …</Chip>}
                 {s.draft.condition && <Chip>{s.draft.condition}</Chip>}
                 {s.draft.patientAge && <Chip>{s.draft.patientAge} {L === "hi" ? "साल" : L === "kn" ? "ವರ್ಷ" : "yrs"}</Chip>}
               </div>
@@ -117,6 +119,9 @@ export function Caller() {
                       <span className="block text-xs text-white/70">{UI.demoSub[L]}</span>
                     </span>
                   </button>
+                  <button onClick={c.useMyLocation} className="w-full rounded-xl border border-brand px-4 py-2.5 text-sm font-semibold text-brand hover:bg-brand-soft">
+                    {UI.useLocation[L]}
+                  </button>
                   <p className="pt-2 text-center text-xs font-medium text-ink-soft">{UI.orSay[L]}</p>
                   {EXAMPLES[L].map((e) => (
                     <button key={e} onClick={() => c.submitText(e)} className="block w-full rounded-lg border border-line px-3 py-2 text-left text-sm hover:border-brand hover:bg-brand-soft">
@@ -128,8 +133,11 @@ export function Caller() {
 
               {s.phase === "askArea" && (
                 <div>
-                  <p className="mb-2 text-center text-xs font-medium text-ink-soft">{UI.sayArea[L]}</p>
+                  <p className="mb-2 text-center text-xs font-medium text-ink-soft">{UI.orAnyPlace[L]}</p>
                   <div className="flex flex-wrap justify-center gap-2">
+                    <button onClick={c.useMyLocation} className="rounded-full bg-brand px-3 py-1.5 text-sm font-semibold text-white">
+                      {UI.useLocation[L]}
+                    </button>
                     {(s.areaButtons.length ? s.areaButtons : AREAS).map((a) => (
                       <button key={a.id} onClick={() => c.pickArea(a.id)} className="rounded-full border border-brand px-3 py-1.5 text-sm font-medium text-brand hover:bg-brand-soft">
                         {a.name}
@@ -164,16 +172,16 @@ export function Caller() {
                 <Summary
                   lang={L}
                   options={s.summary.options}
-                  holdId={s.holdTarget?.hospitalId}
+                  holdId={s.holdTarget?.placeId}
                   holdResult={s.holdResult?.kept}
                   holding={s.phase === "holding"}
                   question={s.question}
-                  nextName={s.nextOption ? hospitalById(s.nextOption.hospitalId)!.name : undefined}
+                  nextName={s.nextOption?.place.name}
                   elapsed={elapsed}
                   replied={s.summary.replied}
                   total={s.summary.total}
                   onCall={(i) => c.command(i === 0 ? "CALL_FIRST" : "CALL_NUMBER", i)}
-                  onDirections={() => c.command("DIRECTIONS")}
+                  onDirections={(o) => c.showDirections(o)}
                   onShare={() => c.command("SHARE")}
                   onWider={() => c.command("WIDER")}
                   onYes={() => c.command("YES")}
@@ -219,12 +227,12 @@ export function Caller() {
         {/* ---------- Swarm column ---------- */}
         <section className="flex min-w-0 flex-col gap-4">
           <div className="relative h-[240px] overflow-hidden rounded-2xl sm:h-[300px] border border-line shadow-sm lg:h-[380px]">
-            <SwarmMap areaId={s.draft.areaId} calls={s.calls} order={s.order} highlightId={s.holdTarget?.hospitalId} onPick={(id) => c.listenIn(id)} />
+            <SwarmMap origin={origin} calls={s.calls} order={s.order} highlightId={s.route?.placeId} route={s.route?.points} onPick={(id) => c.listenIn(id)} />
             {calls.length > 0 && (
               <div className="pointer-events-none absolute left-3 top-3 z-[500] rounded-lg bg-card/95 px-3 py-2 text-xs shadow">
                 <p className="font-semibold">
                   {s.phase === "holding" && s.holdTarget
-                    ? fmt.holdingAt(L, hospitalById(s.holdTarget.hospitalId)!.name)
+                    ? fmt.holdingAt(L, s.holdTarget.place.name)
                     : busy
                       ? fmt.calling(L, calls.length)
                       : fmt.called(L, calls.length)}
@@ -236,10 +244,21 @@ export function Caller() {
             )}
           </div>
 
+          {s.phase === "swarming" && !calls.length && (
+            <div className="rounded-2xl border border-line bg-card p-4 text-center text-sm text-ink-soft">
+              <span className="mr-2 inline-block h-3 w-3 animate-spin rounded-full border-2 border-brand border-t-transparent align-middle" />
+              {UI.finding[L]}
+            </div>
+          )}
+          {calls.length > 0 && s.source && (
+            <p className={`rounded-xl px-3 py-2 text-xs ${s.source === "osm" ? "bg-call-soft text-ink" : "bg-maybe-soft text-maybe"}`}>
+              {s.source === "osm" ? `🗺 ${UI.realBanner[L]}` : UI.demoBanner[L]}
+            </p>
+          )}
           {calls.length > 0 ? (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {sortedCalls.map((call) => (
-                <HospitalCard key={call.hospitalId} lang={L} call={call} rank={rankOf.get(call.hospitalId)} listening={s.listeningInId === call.hospitalId} onListen={() => c.listenIn(call.hospitalId)} />
+                <HospitalCard key={call.placeId} lang={L} call={call} rank={rankOf.get(call.placeId)} listening={s.listeningInId === call.placeId} onListen={() => c.listenIn(call.placeId)} />
               ))}
             </div>
           ) : (
@@ -250,7 +269,7 @@ export function Caller() {
         </section>
       </main>
 
-      {s.panel === "directions" && s.panelHospitalId && <DirectionsPanel lang={L} hospitalId={s.panelHospitalId} contact={s.summary?.options.find((o) => o.hospitalId === s.panelHospitalId)?.contact} onClose={c.closePanel} />}
+      {s.panel === "directions" && s.panelPlaceId && panelPlace && <DirectionsPanel lang={L} place={panelPlace} route={s.route?.placeId === s.panelPlaceId} contact={s.summary?.options.find((o) => o.placeId === s.panelPlaceId)?.contact} onClose={c.closePanel} />}
       {s.panel === "share" && s.summary && <SharePanel lang={L} options={s.summary.options} onClose={c.closePanel} />}
 
       {s.phase !== "idle" && (
@@ -354,11 +373,6 @@ function Toggle({ on, onClick, title, desc }: { on: boolean; onClick: () => void
   );
 }
 
-const BED_CHIP: Record<BedType, Record<Lang, string>> = {
-  ICU: { en: "an ICU bed", hi: "ICU बेड", kn: "ICU ಬೆಡ್" },
-  ICU_VENTILATOR: { en: "an ICU bed with a ventilator", hi: "वेंटिलेटर वाला ICU बेड", kn: "ವೆಂಟಿಲೇಟರ್ ಇರುವ ICU ಬೆಡ್" },
-  NICU: { en: "a NICU bed", hi: "NICU बेड", kn: "NICU ಬೆಡ್" },
-};
 
 function ErrorBar({ error, lang }: { error: NonNullable<ReturnType<typeof useController>["state"]["error"]>; lang: Lang }) {
   const msg: Record<typeof error, Record<Lang, string>> = {
@@ -398,7 +412,7 @@ function Summary(p: {
   replied: number;
   total: number;
   onCall: (i: number) => void;
-  onDirections: () => void;
+  onDirections: (o: RankedOption) => void;
   onShare: () => void;
   onWider: () => void;
   onYes: () => void;
@@ -410,24 +424,24 @@ function Summary(p: {
       <p className="text-xs text-ink-soft">{fmt.answered(L, p.replied, p.total, p.elapsed)}</p>
       {p.options.length === 0 && <p className="rounded-lg bg-full-soft p-3 text-sm">{UI.noBedsNear[L]}</p>}
       {p.options.map((o, i) => {
-        const h = hospitalById(o.hospitalId)!;
+        const h = o.place;
         const ui = STATUS_UI[o.status];
-        const isHold = p.holdId === o.hospitalId;
+        const isHold = p.holdId === o.placeId;
         return (
-          <div key={o.hospitalId} className={`rounded-xl border p-3 ${o.status === "AVAILABLE" ? "border-ok bg-ok-soft/40" : "border-line"}`}>
+          <div key={o.placeId} className={`rounded-xl border p-3 ${o.status === "AVAILABLE" ? "border-ok bg-ok-soft/40" : "border-line"}`}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="font-semibold">
                   {i + 1}. {h.name}
                 </p>
                 <p className="text-xs text-ink-soft">
-                  {areaById(h.areaId)!.name} · {fmt.kmMin(L, o.distanceKm, o.etaMin)}
+                  {h.area} · {fmt.kmMin(L, o.distanceKm, o.etaMin)}
                 </p>
                 <p className="mt-1 text-sm">
                   {o.status === "AVAILABLE"
                     ? `${UI.bedFree[L]}${o.contact ? ` ${UI.askFor[L]} ${o.contact}` : ""}`
                     : L === "en"
-                      ? (o.note ?? `May have a bed ${o.timeHint ?? "later"}`)
+                      ? (o.note ?? `May have it ${o.timeHint ?? "later"}`)
                       : UI.mayLater[L]}
                 </p>
               </div>
@@ -442,7 +456,12 @@ function Summary(p: {
               <button disabled={p.holding} onClick={() => p.onCall(i)} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
                 {o.status === "AVAILABLE" ? UI.holdBed[L] : UI.callAgain[L]}
               </button>
-              <button onClick={p.onDirections} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">
+              {h.phone && (
+                <a href={`tel:${h.phone.replace(/[^+\d]/g, "")}`} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">
+                  📞 {h.phone}
+                </a>
+              )}
+              <button onClick={() => p.onDirections(o)} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">
                 {UI.directions[L]}
               </button>
             </div>
@@ -474,29 +493,35 @@ function Summary(p: {
   );
 }
 
-function DirectionsPanel({ lang, hospitalId, contact, onClose }: { lang: Lang; hospitalId: string; contact?: string; onClose: () => void }) {
-  const h = hospitalById(hospitalId)!;
-  const title = { en: `Directions to ${h.name}`, hi: `${h.name} का रास्ता`, kn: `${h.name} ಗೆ ದಾರಿ` }[lang];
+function DirectionsPanel({ lang, place, route, contact, onClose }: { lang: Lang; place: Place; route: boolean; contact?: string; onClose: () => void }) {
+  const title = { en: `Directions to ${place.name}`, hi: `${place.name} का रास्ता`, kn: `${place.name} ಗೆ ದಾರಿ` }[lang];
   return (
     <Modal onClose={onClose} title={title}>
       <p className="text-sm text-ink-soft">
-        {areaById(h.areaId)!.name}, Bangalore{contact ? ` · ${UI.askFor[lang]} ${contact}` : ""}
+        {place.area}
+        {contact ? ` · ${UI.askFor[lang]} ${contact}` : ""}
       </p>
-      <a href={directionsUrl(h.lat, h.lng)} target="_blank" rel="noreferrer" className="mt-4 block rounded-lg bg-brand py-3 text-center font-semibold text-white">
+      {route && <p className="mt-1 text-xs text-ink-soft">🛣 The road route is drawn on the map.</p>}
+      <a href={directionsUrl(place.lat, place.lng)} target="_blank" rel="noreferrer" className="mt-4 block rounded-lg bg-brand py-3 text-center font-semibold text-white">
         Google Maps ↗
       </a>
-      <p className="mt-2 text-xs text-ink-soft">Demo: this hospital is fictional; the map pin is a real Bangalore location.</p>
+      {place.phone && (
+        <a href={`tel:${place.phone.replace(/[^+\d]/g, "")}`} className="mt-2 block rounded-lg border border-line py-3 text-center font-semibold">
+          📞 {place.phone}
+        </a>
+      )}
+      <p className="mt-2 text-xs text-ink-soft">{place.real ? "Real place from OpenStreetMap. Its answer in this prototype was simulated, so call before going." : "Demo place."}</p>
     </Modal>
   );
 }
 
 function SharePanel({ lang, options, onClose }: { lang: Lang; options: RankedOption[]; onClose: () => void }) {
   const text =
-    "ICU bed search (Swarm Caller):\n" +
+    "Swarm Caller search (prototype, answers simulated):\n" +
     options
       .map((o, i) => {
-        const h = hospitalById(o.hospitalId)!;
-        return `${i + 1}. ${h.name}, ${areaById(h.areaId)!.name} (${o.distanceKm} km): ${o.status === "AVAILABLE" ? `bed free${o.contact ? `, ask for ${o.contact}` : ""}` : (o.note ?? `maybe ${o.timeHint ?? "later"}`)}`;
+        const h = o.place;
+        return `${i + 1}. ${h.name}, ${h.area} (${o.distanceKm} km, ~${o.etaMin} min): ${o.status === "AVAILABLE" ? `available${o.contact ? `, ask for ${o.contact}` : ""}` : (o.note ?? `maybe ${o.timeHint ?? "later"}`)}${h.phone ? `, phone ${h.phone}` : ""}`;
       })
       .join("\n");
   return (
