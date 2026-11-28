@@ -1,0 +1,198 @@
+import type { BedType, Hospital, SwarmRequest } from "@swarm/shared";
+import { chance, intBetween, pick, between, type Rng } from "../lib/rng";
+import * as P from "./phrases";
+import type { Style } from "./phrases";
+
+/** What the hospital is really like on this call. The agent never sees this. */
+export type TruthKind = "AVAILABLE" | "MAYBE" | "FULL" | "DIFFERENT_BED" | "BUSY" | "NO_ANSWER";
+
+export interface Truth {
+  kind: TruthKind;
+  hours: number;
+  contact?: string;
+  /** For the later "hold the bed" call: is the bed still there? */
+  stillThereLater: boolean;
+}
+
+/** What the calling agent just did, so the receptionist can respond. */
+export type AgentAct =
+  | { type: "ASK_AVAILABILITY" }
+  | { type: "AFTER_HOLD" }
+  | { type: "ANSWERED_QUESTION" }
+  | { type: "ASK_CONTACT" }
+  | { type: "ASK_YESNO" }
+  | { type: "HOLD_BED" };
+
+export interface Reply {
+  text: string;
+  /** Speech-to-text confidence the agent would get for this utterance. */
+  confidence: number;
+}
+
+export interface Receptionist {
+  /** Does someone pick up? Called once per dial attempt. */
+  connect(attempt: number): Promise<"ANSWERED" | "BUSY" | "NO_ANSWER">;
+  /** agentText is exactly what the calling agent just said (a human desk hears it). */
+  respond(act: AgentAct, agentText?: string): Promise<Reply>;
+  /** Called when the call ends, so a human desk can hang up. */
+  end?(): void;
+}
+
+/** Draw a hidden outcome. Busier hospitals are full more often, but nothing is fixed. */
+export function drawTruth(rng: Rng, hospital: Hospital, request: SwarmRequest): Truth {
+  const hasType = hospital.beds.includes(request.bedType);
+  const b = hospital.busyness;
+  const weights: [TruthKind, number][] = [
+    ["AVAILABLE", hasType ? 0.25 + (0.5 - b) * 0.3 : 0],
+    ["MAYBE", 0.15],
+    ["FULL", 0.3 + b * 0.25 + (hasType ? 0 : 0.2)],
+    ["DIFFERENT_BED", hasType ? 0.06 : 0.14],
+    ["BUSY", 0.08],
+    ["NO_ANSWER", 0.06],
+  ];
+  const total = weights.reduce((s, [, w]) => s + w, 0);
+  let r = rng() * total;
+  let kind: TruthKind = "FULL";
+  for (const [k, w] of weights) {
+    if ((r -= w) <= 0) {
+      kind = k;
+      break;
+    }
+  }
+  return {
+    kind,
+    hours: intBetween(rng, 1, 4),
+    contact: chance(rng, 0.8) ? pick(rng, hospital.contacts) : undefined,
+    stillThereLater: chance(rng, 0.8),
+  };
+}
+
+function styleFor(rng: Rng, hospital: Hospital): Style {
+  if (hospital.persona === "hindi") return chance(rng, 0.75) ? "hi" : "en";
+  if (hospital.persona === "kannada") return chance(rng, 0.75) ? "kn" : "en";
+  return chance(rng, 0.12) ? pick(rng, ["hi", "kn"] as const) : "en";
+}
+
+/** Drop 35-50% of words to imitate a bad phone line. */
+function garble(rng: Rng, text: string): string {
+  const words = text.split(" ");
+  const out: string[] = [];
+  const dropRate = between(rng, 0.35, 0.5);
+  for (const w of words) {
+    if (chance(rng, dropRate)) {
+      if (out[out.length - 1] !== "…") out.push("…");
+    } else out.push(w);
+  }
+  return out.join(" ");
+}
+
+export class SimReceptionist implements Receptionist {
+  private events: ("HOLD" | "TRANSFER" | "QUESTION" | "AFTER_TRANSFER")[] = [];
+  private question: "age" | "insurance" | "what";
+  private style: Style;
+
+  constructor(
+    private rng: Rng,
+    private hospital: Hospital,
+    private request: SwarmRequest,
+    readonly truth: Truth,
+    private garbleRate = 1 / 8,
+  ) {
+    this.style = styleFor(rng, hospital);
+    if (chance(rng, 1 / 6)) this.events.push("HOLD");
+    if (chance(rng, 1 / 10)) this.events.push("TRANSFER");
+    if (chance(rng, 1 / 8)) this.events.push("QUESTION");
+    // shuffle event order
+    this.events.sort(() => rng() - 0.5);
+    this.question = pick(rng, ["age", "insurance", "what"] as const);
+  }
+
+  async connect(attempt: number) {
+    const k = this.truth.kind;
+    if (k === "BUSY" || k === "NO_ANSWER") {
+      // A retry sometimes gets through; then the hospital has a real answer.
+      if (attempt > 0 && chance(this.rng, 0.45)) {
+        this.truth.kind = pick(this.rng, ["FULL", "FULL", "MAYBE", "AVAILABLE"] as const);
+        if (this.truth.kind === "AVAILABLE" && !this.hospital.beds.includes(this.request.bedType)) this.truth.kind = "FULL";
+        return "ANSWERED" as const;
+      }
+      return k;
+    }
+    return "ANSWERED" as const;
+  }
+
+  private fill(t: string): string {
+    const bedWords = P.BED_WORDS[this.request.bedType][this.style];
+    return t
+      .replace("{hospital}", this.hospital.name)
+      .replace("{bed}", pick(this.rng, bedWords))
+      .replace("{hours} hours", this.truth.hours === 1 ? "an hour" : `${this.truth.hours} hours`)
+      .replace("{hours}", String(this.truth.hours))
+      .replace("{contact}", this.truth.contact ?? "the duty doctor");
+  }
+
+  private say(bank: Record<Style, string[]>, opts: { garble?: boolean; filler?: boolean } = {}): Reply {
+    let text = this.fill(pick(this.rng, bank[this.style]));
+    if (opts.filler && this.hospital.persona === "chatty" && chance(this.rng, 0.5)) {
+      text = `${this.fill(pick(this.rng, P.CHATTY_FILLERS[this.style]))} ${text}`;
+    }
+    const mixed = this.style !== "en";
+    let confidence = mixed ? between(this.rng, 0.66, 0.9) : between(this.rng, 0.75, 0.97);
+    if (opts.garble !== false && chance(this.rng, this.garbleRate)) {
+      text = garble(this.rng, text);
+      confidence = between(this.rng, 0.28, 0.55);
+    }
+    return { text, confidence: Math.round(confidence * 100) / 100 };
+  }
+
+  private mainAnswer(withOpener: boolean): Reply {
+    const k = this.truth.kind;
+    const bank =
+      k === "AVAILABLE" ? P.AVAILABLE : k === "MAYBE" ? P.MAYBE : k === "DIFFERENT_BED" ? P.DIFFERENT_BED[this.request.bedType] : P.FULL;
+    const r = this.say(bank, { filler: true });
+    if (withOpener && chance(this.rng, 0.35)) {
+      r.text = `${this.fill(pick(this.rng, P.OPENERS[this.style]))} ${r.text}`;
+    }
+    // Sometimes the contact comes with the "yes" straight away.
+    if (k === "AVAILABLE" && this.truth.contact && chance(this.rng, 0.3) && r.confidence > 0.6) {
+      r.text = `${r.text} ${this.fill(pick(this.rng, P.CONTACT[this.style]))}`;
+    }
+    return r;
+  }
+
+  async respond(act: AgentAct): Promise<Reply> {
+    switch (act.type) {
+      case "ASK_AVAILABILITY":
+      case "AFTER_HOLD":
+      case "ANSWERED_QUESTION": {
+        const next = this.events.shift();
+        if (next === "HOLD") return this.say(P.HOLD, { garble: false });
+        if (next === "TRANSFER") {
+          // The new person at the ICU desk greets, and the agent asks again.
+          this.events.unshift("AFTER_TRANSFER");
+          return this.say(P.TRANSFER, { garble: false });
+        }
+        if (next === "AFTER_TRANSFER") return this.say(P.AFTER_TRANSFER, { garble: false });
+        if (next === "QUESTION") return this.say(P.QUESTIONS[this.question], { garble: false });
+        return this.mainAnswer(act.type === "ASK_AVAILABILITY");
+      }
+      case "ASK_CONTACT":
+        return this.truth.contact ? this.say(P.CONTACT, { garble: true }) : this.say(P.NO_CONTACT);
+      case "ASK_YESNO": {
+        const k = this.truth.kind === "BUSY" || this.truth.kind === "NO_ANSWER" ? "FULL" : this.truth.kind;
+        // Simple answers are rarely garbled twice in a row.
+        const saved = this.garbleRate;
+        this.garbleRate = saved / 3;
+        const r = this.say(P.YESNO[k]);
+        this.garbleRate = saved;
+        return r;
+      }
+      case "HOLD_BED":
+        return this.say(this.truth.stillThereLater ? P.HOLD_BED_KEEP : P.HOLD_BED_GONE, { garble: false });
+    }
+  }
+}
+
+export function bedTypeLabel(b: BedType) {
+  return b === "ICU_VENTILATOR" ? "ICU bed with a ventilator" : b === "NICU" ? "NICU bed" : "ICU bed";
+}

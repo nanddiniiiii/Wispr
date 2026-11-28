@@ -1,0 +1,81 @@
+import { useEffect, useRef } from "react";
+import { areaById, hospitalById, type CallState } from "@swarm/shared";
+import { STATUS_UI, isLive } from "../lib/status";
+
+interface Props {
+  call: CallState;
+  listening: boolean;
+  onListen: () => void;
+  rank?: number;
+}
+
+export function HospitalCard({ call, listening, onListen, rank }: Props) {
+  const h = hospitalById(call.hospitalId)!;
+  const ui = STATUS_UI[call.status];
+  const live = isLive(call.status);
+  const scroller = useRef<HTMLDivElement>(null);
+  const lines = call.transcript;
+
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+  }, [lines.length]);
+
+  return (
+    <article
+      className={`fade-in flex flex-col rounded-xl border bg-card p-3 shadow-sm transition ${
+        call.status === "AVAILABLE" ? "border-ok ring-2 ring-ok/25" : "border-line"
+      }`}
+    >
+      <header className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="truncate text-sm font-semibold">
+            {rank !== undefined && <span className="mr-1 text-ok">#{rank + 1}</span>}
+            {h.name}
+          </h3>
+          <p className="text-xs text-ink-soft">
+            {areaById(h.areaId)!.name} · {call.distanceKm} km · ~{call.etaMin} min
+            {call.human && <span className="ml-1 rounded bg-brand-soft px-1 font-medium text-brand">live person</span>}
+          </p>
+        </div>
+        <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${ui.cls}`}>
+          <span className={`h-1.5 w-1.5 rounded-full ${ui.dot} ${live ? "animate-pulse" : ""}`} />
+          {ui.label}
+        </span>
+      </header>
+
+      <div ref={scroller} className="mt-2 h-24 space-y-1 overflow-y-auto rounded-lg bg-paper p-2 text-xs leading-snug" aria-live="polite">
+        {lines.length === 0 && <p className="text-ink-soft">{call.status === "QUEUED" ? "Waiting…" : "Dialling…"}</p>}
+        {lines.map((l, i) => (
+          <p key={i} className={l.speaker === "system" ? "italic text-ink-soft" : ""}>
+            {l.speaker !== "system" && (
+              <span className={`mr-1 font-semibold ${l.speaker === "agent" ? "text-brand" : "text-ink"}`}>{l.speaker === "agent" ? "AI:" : "Desk:"}</span>
+            )}
+            {l.text}
+            {l.speaker === "hospital" && l.confidence !== undefined && l.confidence < 0.6 && (
+              <span className="ml-1 rounded bg-bad-soft px-1 text-[10px] font-semibold text-bad">bad line {Math.round(l.confidence * 100)}%</span>
+            )}
+          </p>
+        ))}
+      </div>
+
+      <footer className="mt-2 flex items-center justify-between gap-2 text-xs">
+        <p className="min-w-0 truncate text-ink-soft">
+          {call.status === "AVAILABLE" && call.contact ? (
+            <span className="font-medium text-ok">Ask for {call.contact}</span>
+          ) : (
+            call.note ?? (call.timeHint ? `May have a bed ${call.timeHint}` : "")
+          )}
+        </p>
+        <button
+          type="button"
+          onClick={onListen}
+          disabled={!lines.length}
+          className="shrink-0 rounded-md border border-line px-2 py-1 font-medium hover:bg-paper disabled:opacity-40"
+          aria-pressed={listening}
+        >
+          {listening ? "■ Stop" : "🎧 Listen"}
+        </button>
+      </footer>
+    </article>
+  );
+}
