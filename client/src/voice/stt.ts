@@ -144,8 +144,9 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
         const s = blob.size > 1500 ? await sarvamTranscribe(blob) : null;
         if (settled) return;
         if (s?.text) {
-          // Sarvam gives no word confidence: its language probability stands in, else the browser's confidence.
-          const confidence = s.confidence ?? (srConf > 0 ? srConf : 0.85);
+          // Sarvam gives no word confidence, and its language probability is low for mixed speech (not noise),
+          // so use the browser recogniser's confidence when it heard the same utterance, else a neutral 0.85.
+          const confidence = srConf > 0 ? srConf : 0.85;
           opts.onInterim?.(s.text);
           return done({ text: s.text, confidence, lang: s.lang, via: "sarvam" });
         }

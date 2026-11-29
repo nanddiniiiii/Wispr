@@ -107,6 +107,11 @@ app.post("/api/locate", async (req, res) => {
     if (text) {
       // Latin form first; then the original Hindi/Kannada script (OpenStreetMap has many Kannada names).
       out.origin = (await geocode(`${text}, Bengaluru`)) ?? (await geocode(text)) ?? (native ? await geocode(native) : null) ?? undefined;
+      // Long spoken phrases ("the big lake in Ulsoor", "near Manipal hospital Old Airport Road"): try shorter pieces.
+      for (const part of placePieces(text)) {
+        if (out.origin) break;
+        out.origin = (await geocode(`${part}, Bengaluru`)) ?? undefined;
+      }
       if (!out.origin) out.suggestions = guessAreas(text, 3).map((a) => ({ id: a.id, name: a.name }));
     }
   } catch (e) {
@@ -124,6 +129,19 @@ app.get("/api/route", async (req, res) => {
   const r = await roadRoute({ lat: fLat, lng: fLng }, { lat: tLat, lng: tLng });
   res.json({ points: r?.points ?? null, steps: r?.steps ?? [] });
 });
+
+/** Shorter pieces of a long place phrase, most specific first (at most 3, to stay polite to Nominatim). */
+function placePieces(text: string): string[] {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  const filler = /\b(the|a|an|big|small|old|new|main|near|close|to|by|next|opposite|behind|beside|around|we|are|is|at|in|on|of)\b/g;
+  const words = (s: string) => s.replace(filler, " ").replace(/\s+/g, " ").trim();
+  const out: string[] = [];
+  const after = t.split(/\b(?:in|near|at|opposite|behind|beside)\b/).pop()?.trim();
+  if (after && after !== t) out.push(words(after));
+  const w = words(t).split(" ").filter(Boolean);
+  if (w.length > 2) out.push(w.slice(-2).join(" "), w.slice(0, 2).join(" "));
+  return [...new Set(out)].filter((p) => p.length >= 3 && p !== t).slice(0, 3);
+}
 
 /** Accept only well-formed search requests; anything else is ignored (never crashes the server). */
 function cleanRequest(r: unknown): SwarmRequest | null {
@@ -182,10 +200,11 @@ io.on("connection", (socket) => {
       if (!planned.length) return socket.emit("swarm:failed", { reason: "no-places" });
       // Everything about a search goes to its own room: the caller plus any family members watching live.
       const to = () => io.to(`watch:${swarm.id}`);
+      const classifier = makeClassifier();
       const swarm = new Swarm(
         req,
         planned,
-        makeClassifier(),
+        classifier,
         // The guided demo runs a little faster so it fits in about a minute.
         { speed: req.demo ? 0.65 : 1, retryWaitMs: req.demo ? 4_000 : testMode ? 8_000 : 30_000 },
         {
@@ -205,7 +224,7 @@ io.on("connection", (socket) => {
       swarm.source = source;
       if (geminiEnabled()) {
         swarm.engine = { receptionist: "generator", classifier: "gemini+rules", model: await geminiModel() };
-        swarm.scriptWithGemini();
+        swarm.scriptWithGemini(12_000, (scripts) => classifier.prime(scripts, req.need, req.needDetail));
       }
       activeSwarm = swarm;
       swarms.set(swarm.id, swarm);

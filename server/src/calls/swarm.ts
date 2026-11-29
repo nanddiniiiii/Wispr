@@ -82,7 +82,7 @@ export class Swarm {
    * Have Gemini write every simulated desk's lines in one request. Calls start dialling at once; a desk
    * waits for its lines only when it first speaks, and uses the phrase bank if Gemini is slow or fails.
    */
-  scriptWithGemini(timeoutMs = 12_000) {
+  scriptWithGemini(timeoutMs = 12_000, onScripts?: (scripts: Map<string, Script>) => void) {
     const plans = this.sims.map((r) => ({ r, plan: r.plan() })).filter(({ plan }) => plan.kind !== "BUSY" && plan.kind !== "NO_ANSWER");
     if (!plans.length) return;
     this.engine = { ...this.engine, receptionist: "gemini" };
@@ -93,6 +93,7 @@ export class Swarm {
     const ready = Promise.race([written, new Promise<null>((r) => setTimeout(() => r(null), timeoutMs))]);
     void ready.then((m) => {
       if (!m) this.engine = { ...this.engine, receptionist: "generator" };
+      else onScripts?.(m);
     });
     for (const { r, plan } of plans) r.useScript(ready.then((m): Script | undefined => m?.get(plan.place.id)));
   }
