@@ -10,13 +10,15 @@ interface Props {
   highlightId?: string;
   /** Real road route to the highlighted place. */
   route?: [number, number][];
+  /** The turn being spoken right now. */
+  guidePoint?: [number, number];
   onPick?: (placeId: string) => void;
 }
 
 const BANGALORE: L.LatLngExpression = [12.97, 77.6];
 
 /** Live map: you in the middle, a line to every place being called, coloured by status, and the road route to the chosen one. */
-export function SwarmMap({ origin, calls, order, highlightId, route, onPick }: Props) {
+export function SwarmMap({ origin, calls, order, highlightId, route, guidePoint, onPick }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map>();
   const layer = useRef<L.LayerGroup>();
@@ -97,6 +99,10 @@ export function SwarmMap({ origin, calls, order, highlightId, route, onPick }: P
       L.polyline(route, { color: "#0b6e6e", weight: 7, opacity: 0.25 }).addTo(g);
       L.polyline(route, { color: "#0b6e6e", weight: 4, opacity: 0.95 }).addTo(g);
     }
+    if (guidePoint) {
+      L.circleMarker(guidePoint, { radius: 11, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1 }).addTo(g);
+      L.circleMarker(guidePoint, { radius: 20, color: "#2563eb", weight: 2, opacity: 0.5, fill: false, className: "call-line-active" }).addTo(g);
+    }
     you?.addTo(g);
     const key = `${origin?.lat}:${order.join(",")}:${route ? highlightId : ""}`;
     if (key !== lastFitKey.current && pts.length > 1) {
@@ -104,7 +110,7 @@ export function SwarmMap({ origin, calls, order, highlightId, route, onPick }: P
       const bounds = route?.length ? L.latLngBounds(route) : L.latLngBounds(pts);
       m.flyToBounds(bounds, { padding: [36, 36], duration: 0.9, maxZoom: 15 });
     }
-  }, [origin, calls, order, highlightId, route, onPick]);
+  }, [origin, calls, order, highlightId, route, guidePoint, onPick]);
 
   return <div ref={el} className="h-full w-full" role="img" aria-label="Map of places being called" />;
 }

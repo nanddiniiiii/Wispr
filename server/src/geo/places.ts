@@ -42,8 +42,14 @@ function suits(f: FoundPlace, need: NeedKind): boolean {
   if (f.osmType !== "hospital") return false; // clinics / doctors' offices don't have ICU beds or blood stock
   if (NOT_ACUTE.test(f.name)) return false;
   if (need === "NICU") return NEONATAL.test(f.name) || !/clinic|centre|center|nursing home|cardio|cardiac|heart|cancer|onco|ortho|neuro|spine|kidney|nephro|uro|psych/i.test(f.name);
+  // Adult ICU / emergency: not maternity or children's hospitals.
+  if (need === "ICU" || need === "ICU_VENTILATOR" || need === "ER") return !/maternity|matru|children|child|kids|cradle|paediatric|pediatric|women|mother|motherhood|baby|neonat|fertility|cloud ?nine|rainbow|\bclinic\b/i.test(f.name);
   return true;
 }
+
+/** Government, ESI and public hospitals (free care / Ayushman Bharat), and Jan Aushadhi generic stores. */
+const GOVT_PLACE = /government|govt|\bgovt\.?|general hospital|district hospital|taluk hospital|\besi\b|esic|employees.? state insurance|victoria hospital|bowring|lady curzon|k\.? ?c\.? general|vani vilas|minto|nimhans|kidwai|jayadeva|rajiv gandhi|indira gandhi institute|sanjay gandhi|primary health|\bphc\b|\bchc\b|community health|urban health|maternity home|railway hospital|military|command hospital|air force|corporation|bbmp|jan ?aushadhi|pmbjp|ayushman|public health|referral hospital|medical college hospital|bangalore medical college|mysore road|chest diseases|epidemic diseases/i;
+export const isGovtPlace = (name: string) => GOVT_PLACE.test(name);
 
 /** Stable pseudo-random number 0..1 from a string (so a place keeps its personality). */
 function hash01(s: string, salt = 0): number {
@@ -101,9 +107,15 @@ function demoPlaces(need: NeedKind, origin: Origin, wide: boolean): PlannedCall[
 const BLR_CENTRE = { lat: 12.9716, lng: 77.5946 };
 const nearBangalore = (o: Origin) => haversineKm(o.lat, o.lng, BLR_CENTRE.lat, BLR_CENTRE.lng) < 40;
 
-async function findSuitable(need: NeedKind, origin: Origin, radius: number): Promise<FoundPlace[]> {
+async function findSuitable(need: NeedKind, origin: Origin, radius: number, govtOnly = false): Promise<FoundPlace[]> {
   const found: FoundPlace[] = [];
   for (const q of QUERIES[need]) found.push(...(await searchNearby(q, origin, radius)));
+  if (govtOnly) {
+    // Government hospitals only; blood banks are kept (most are government or charitable); pharmacies only if Jan Aushadhi.
+    const g = found.filter((f) => f.category === "blood_bank" || isGovtPlace(f.name));
+    found.length = 0;
+    found.push(...g);
+  }
   // De-duplicate (same name close together).
   const seen = new Set<string>();
   return found.filter((f) => suits(f, need)).filter((f) => {
@@ -119,13 +131,13 @@ async function findSuitable(need: NeedKind, origin: Origin, radius: number): Pro
  * Too few nearby? Search a wider circle. Map service down? Built-in demo places, but only inside
  * Bangalore; elsewhere an empty list, so the app says it found nothing instead of inventing far places.
  */
-export async function planCalls(need: NeedKind, origin: Origin, wide = false, offline = false): Promise<{ calls: PlannedCall[]; source: "osm" | "demo" }> {
+export async function planCalls(need: NeedKind, origin: Origin, wide = false, offline = false, govtOnly = false): Promise<{ calls: PlannedCall[]; source: "osm" | "demo" }> {
   if (offline) return { calls: demoPlaces(need, origin, wide), source: "demo" };
   try {
     let unique: FoundPlace[] = [];
     for (const radius of wide ? [9, 15] : [4.5, 9, 15]) {
-      unique = await findSuitable(need, origin, radius);
-      if (unique.length >= 6) break;
+      unique = await findSuitable(need, origin, radius, govtOnly);
+      if (unique.length >= (govtOnly ? 4 : 6)) break;
     }
     const limit = wide ? 20 : CALL_COUNT;
     const nearest = unique

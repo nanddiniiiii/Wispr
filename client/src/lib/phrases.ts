@@ -54,8 +54,23 @@ export const SAY = {
     "Ambulance ke liye abhi 108 par call kijiye. Main ambulance nahi bhej sakta, par tab tak hospital mein bed dhoondh sakta hoon.",
     "Ambulance gaagi eegale 108 ge kare maadi. Naanu ambulance kalisalaare, aadare ashtaralli hospital bed hudukaballe.",
   ),
+  govtOnly: p(
+    "Only government and ESI hospitals, where treatment is free or covered by Ayushman Bharat.",
+    "सिर्फ़ सरकारी और ESI अस्पताल, जहाँ इलाज मुफ़्त है या आयुष्मान भारत में शामिल है।",
+    "ಸರ್ಕಾರಿ ಮತ್ತು ESI ಆಸ್ಪತ್ರೆಗಳು ಮಾತ್ರ, ಅಲ್ಲಿ ಚಿಕಿತ್ಸೆ ಉಚಿತ ಅಥವಾ ಆಯುಷ್ಮಾನ್ ಭಾರತ್ ಅಡಿಯಲ್ಲಿ.",
+    "Sirf sarkari aur ESI hospital, jahan ilaaj muft hai ya Ayushman Bharat mein shaamil hai.",
+    "Sarkari mattu ESI hospital maatra, alli chikitse uchita athava Ayushman Bharat adiyalli.",
+  ),
   whichMedicine: p("Which medicine do you need?", "कौन-सी दवा चाहिए?", "ಯಾವ ಔಷಧಿ ಬೇಕು?", "Kaunsi dawa chahiye?", "Yaava aushadhi beku?"),
   noisyAgain: p("Sorry, it's noisy. Please say that again.", "माफ़ कीजिए, शोर है। फिर से बोलिए।", "ಕ್ಷಮಿಸಿ, ಗದ್ದಲ ಇದೆ. ಮತ್ತೆ ಹೇಳಿ.", "Maaf kijiye, shor hai. Phir se boliye.", "Kshamisi, gaddala ide. Matte heli."),
+  watching: (n: number) =>
+    p(
+      `Nothing is free right now. I'll keep calling ${n === 1 ? "the place that said maybe" : `the ${n} places that said maybe`} every minute and tell you the moment one frees up.`,
+      `अभी कुछ खाली नहीं है। जिन ${n} जगहों ने "शायद" कहा, उन्हें मैं हर मिनट दोबारा कॉल करता रहूँगा और खाली होते ही बताऊँगा।`,
+      `ಈಗ ಏನೂ ಖಾಲಿ ಇಲ್ಲ. "ಬಹುಶಃ" ಎಂದ ${n} ಸ್ಥಳಗಳಿಗೆ ಪ್ರತಿ ನಿಮಿಷ ಮತ್ತೆ ಕರೆ ಮಾಡಿ, ಖಾಲಿಯಾದ ತಕ್ಷಣ ಹೇಳುತ್ತೇನೆ.`,
+      `Abhi kuch khaali nahi hai. Jin ${n} jagahon ne maybe kaha, unhe main har minute dobara call karta rahunga aur khaali hote hi bataunga.`,
+      `Eega enu khaali illa. Maybe anda ${n} sthalagalige prati nimisha matte call maadi, khaaliyaada takshana heltini.`,
+    ),
   rechecking: (name: string) =>
     p(`Calling ${name} again to check.`, `${name} को दोबारा पूछ रहा हूँ।`, `${name} ಗೆ ಮತ್ತೆ ಕೇಳುತ್ತಿದ್ದೇನೆ.`, `${name} ko dobara pooch raha hoon.`, `${name} ge matte keluttiddene.`),
   nowAvailable: (name: string) =>
@@ -148,11 +163,11 @@ export const SAY = {
     ),
   kept: (name: string, contact?: string) =>
     p(
-      `Demo reservation completed with ${name}.${contact ? ` Ask for ${contact}.` : ""} This was a simulated call, so phone them before you go. Directions are on your screen.`,
-      `${name} के साथ डेमो रिज़र्वेशन पूरा हुआ।${contact ? ` ${contact} से मिलिए।` : ""} यह सिम्युलेटेड कॉल थी, जाने से पहले उन्हें फ़ोन करें। रास्ता स्क्रीन पर है।`,
-      `${name} ಜೊತೆ ಡೆಮೊ ಕಾಯ್ದಿರಿಸುವಿಕೆ ಪೂರ್ಣಗೊಂಡಿದೆ.${contact ? ` ${contact} ಅವರನ್ನು ಕೇಳಿ.` : ""} ಇದು ಸಿಮ್ಯುಲೇಟೆಡ್ ಕರೆ, ಹೋಗುವ ಮೊದಲು ಕರೆ ಮಾಡಿ. ದಾರಿ ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿದೆ.`,
-      `${name} ke saath demo reservation poora hua.${contact ? ` ${contact} se miliye.` : ""} Yeh simulated call thi, jaane se pehle unhe phone karein. Raasta screen par hai.`,
-      `${name} jothe demo reservation poorna aagide.${contact ? ` ${contact} avarannu keli.` : ""} Idu simulated call, hoguva modalu call maadi. Daari screen alli ide.`,
+      `Demo reservation completed with ${name}.${contact ? ` Ask for ${contact}.` : ""} This was a simulated call, so phone them before you go. Here's the way.`,
+      `${name} के साथ डेमो रिज़र्वेशन पूरा हुआ।${contact ? ` ${contact} से मिलिए।` : ""} यह सिम्युलेटेड कॉल थी, जाने से पहले उन्हें फ़ोन करें। रास्ता सुनिए।`,
+      `${name} ಜೊತೆ ಡೆಮೊ ಕಾಯ್ದಿರಿಸುವಿಕೆ ಪೂರ್ಣಗೊಂಡಿದೆ.${contact ? ` ${contact} ಅವರನ್ನು ಕೇಳಿ.` : ""} ಇದು ಸಿಮ್ಯುಲೇಟೆಡ್ ಕರೆ, ಹೋಗುವ ಮೊದಲು ಕರೆ ಮಾಡಿ. ದಾರಿ ಕೇಳಿ.`,
+      `${name} ke saath demo reservation poora hua.${contact ? ` ${contact} se miliye.` : ""} Yeh simulated call thi, jaane se pehle unhe phone karein. Raasta suniye.`,
+      `${name} jothe demo reservation poorna aagide.${contact ? ` ${contact} avarannu keli.` : ""} Idu simulated call, hoguva modalu call maadi. Daari keli.`,
     ),
   gone: (next?: string) =>
     p(

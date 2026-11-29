@@ -92,6 +92,8 @@ export interface SwarmRequest {
   deskCode?: string;
   /** Guided demo: shorter waits so the whole demo fits in about a minute. */
   demo?: boolean;
+  /** Only government / ESI hospitals (free or Ayushman Bharat), and Jan Aushadhi stores for medicines. */
+  govtOnly?: boolean;
 }
 
 export interface CallState {
@@ -109,6 +111,8 @@ export interface CallState {
   byRoad: boolean;
   /** Was this place answered by a human at a desk page? */
   human?: boolean;
+  /** What another search (or the place's own desk) heard recently, from the shared availability memory. */
+  recent?: { status: "AVAILABLE" | "MAYBE" | "FULL"; minutesAgo: number; source: "call" | "desk"; skipped: boolean };
 }
 
 export interface RankedOption {
@@ -129,6 +133,22 @@ export interface SwarmSummary {
   total: number;
 }
 
+/** One manoeuvre of a road route, for spoken turn-by-turn directions. */
+export interface RouteStep {
+  /** OSRM manoeuvre type: depart, turn, new name, continue, merge, fork, end of road, roundabout, rotary, arrive, ... */
+  type: string;
+  /** left, right, slight left, slight right, sharp left, sharp right, straight, uturn */
+  modifier?: string;
+  /** Road name after the manoeuvre (may be empty). */
+  name: string;
+  /** Metres to drive after this manoeuvre, until the next one. */
+  distance: number;
+  /** Where the manoeuvre happens: [lat, lng]. */
+  at: [number, number];
+  /** Roundabout exit number. */
+  exit?: number;
+}
+
 export interface LocateResult {
   origin?: Origin;
   /** Close matches when nothing was found. */
@@ -145,12 +165,17 @@ export interface ServerToClient {
   "swarm:done": (p: SwarmSummary) => void;
   "hold:result": (p: { swarmId: string; placeId: string; kept: boolean | null; transcript: TranscriptLine[] }) => void;
   // Desk (a human playing a front desk)
-  "desk:ring": (p: { swarmId: string; placeId: string; placeName: string; needText: string }) => void;
+  "desk:ring": (p: { swarmId: string; placeId: string; placeName: string; needText: string; need: NeedKind }) => void;
   "desk:say": (p: { swarmId: string; placeId: string; text: string }) => void;
   "desk:hangup": (p: { swarmId: string; placeId: string }) => void;
   /** Desks paired with this caller's code. */
   "desks:online": (p: { count: number }) => void;
+  "desk:updated": (p: { placeId: string; status: "AVAILABLE" | "MAYBE" | "FULL" | null }) => void;
   "recheck:result": (p: { swarmId: string; placeId: string; call: CallState | null }) => void;
+  /** Family live-share: everything a viewer needs to catch up on a search in progress (null = ended / unknown). */
+  "watch:snapshot": (
+    p: { swarmId: string; request: SwarmRequest; calls: CallState[]; source: "osm" | "demo"; summary?: SwarmSummary; startedAt: number } | null,
+  ) => void;
 }
 
 export interface ClientToServer {
@@ -160,7 +185,11 @@ export interface ClientToServer {
   /** A caller announces its private desk code, to hear how many desks are paired. */
   "caller:hello": (p: { deskCode: string }) => void;
   "recheck:request": (p: { swarmId: string; placeId: string }) => void;
+  /** Family live-share: follow someone's search read-only. */
+  "watch:join": (p: { swarmId: string }) => void;
   "desk:join": (p: { code: string }) => void;
   "desk:leave": () => void;
   "desk:reply": (p: { swarmId: string; placeId: string; text: string; confidence?: number }) => void;
+  /** A desk posts an availability update by voice ("two ICU beds free") for the place it answered for. */
+  "desk:update": (p: { placeId: string; need: NeedKind; text: string }) => void;
 }

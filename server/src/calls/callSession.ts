@@ -35,9 +35,15 @@ export class CallSession {
     private timing: Timing,
     private onUpdate: (s: CallState) => void,
     private rng: () => number,
-    base: { distanceKm: number; etaMin: number; byRoad: boolean; human?: boolean },
+    base: { distanceKm: number; etaMin: number; byRoad: boolean; human?: boolean; recent?: CallState["recent"] },
   ) {
     this.state = { placeId: hospital.id, place: hospital, status: "QUEUED", transcript: [], ...base };
+  }
+
+  /** Answered from the shared availability memory: no call needed. */
+  private skipped?: { status: CallState["status"]; note: string };
+  skipWith(status: CallState["status"], note: string) {
+    this.skipped = { status, note };
   }
 
   cancel() {
@@ -103,6 +109,11 @@ export class CallSession {
   }
 
   async run(): Promise<CallState> {
+    if (this.skipped) {
+      await this.wait(this.jitter(300, 900));
+      this.line("system", this.skipped.note);
+      return this.finish(this.skipped.status, { note: this.skipped.note });
+    }
     try {
       await this.dialUntilAnswered();
       if (this.state.status === "NO_ANSWER") return this.state;

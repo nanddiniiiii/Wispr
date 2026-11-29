@@ -86,7 +86,7 @@ export class DeskRegistry {
 
     let onCall = false;
     const ring = async () => {
-      io.to(socketId).emit("desk:ring", { swarmId, placeId: place.id, placeName: place.name, needText: needText(request.need, "en", request.needDetail) });
+      io.to(socketId).emit("desk:ring", { swarmId, placeId: place.id, placeName: place.name, needText: needText(request.need, "en", request.needDetail), need: request.need });
       const pick = await waitFor(25_000);
       onCall = Boolean(pick);
       if (!pick) io.to(socketId).emit("desk:hangup", { swarmId, placeId: place.id });

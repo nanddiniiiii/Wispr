@@ -56,6 +56,7 @@ const WORDS: [string, string][] = [
   ["दवाई", "medicine"], ["दवा", "medicine"], ["ಔಷಧಿ", "medicine"], ["ಔಷಧ", "medicine"], ["इंजेक्शन", "injection"], ["ಇಂಜೆಕ್ಷನ್", "injection"],
   ["एपिपेन", "epipen"], ["एड्रेनालाईन", "adrenaline"], ["ಅಡ್ರಿನಾಲಿನ್", "adrenaline"], ["एंटीवेनम", "antivenom"], ["ಆಂಟಿವೆನಮ್", "antivenom"], ["इंसुलिन", "insulin"], ["ಇನ್ಸುಲಿನ್", "insulin"],
   ["सांप", "snake"], ["साँप", "snake"], ["ಹಾವು", "snake"], ["अस्पताल", "hospital"], ["ಆಸ್ಪತ್ರೆ", "hospital"],
+  ["सरकारी", "sarkari"], ["ಸರ್ಕಾರಿ", "sarkari"], ["आयुष्मान", "ayushman"], ["ಆಯುಷ್ಮಾನ್", "ayushman"], ["मुफ़्त", "muft"], ["मुफ्त", "muft"], ["ಉಚಿತ", "free"],
   ["साल", "saal"], ["ಘಂಟೆ", "ghante"], ["ಗಂಟೆ", "ghante"], ["घंटे", "ghante"], ["घंटा", "ghanta"],
 ].sort((a, b) => b[0].length - a[0].length) as [string, string][];
 

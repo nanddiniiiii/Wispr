@@ -4,6 +4,7 @@ import type { PlannedCall } from "../geo/places";
 import { childRng, makeRng, type Rng } from "../lib/rng";
 import { SimReceptionist, drawTruth, type Receptionist } from "../sim/receptionist";
 import { CallSession, type Classifier, type Timing } from "./callSession";
+import { SKIP_IF_FULL_WITHIN_MIN, recall } from "../memory";
 
 export interface SwarmHooks {
   onUpdate(call: CallState): void;
@@ -33,6 +34,10 @@ export function rank(calls: CallState[]): RankedOption[] {
 
 export class Swarm {
   readonly id = randomUUID();
+  readonly startedAt = Date.now();
+  /** Where the places came from, and the final summary once done (for live-share viewers who join late). */
+  source: "osm" | "demo" = "osm";
+  summary?: SwarmSummary;
   readonly sessions: CallSession[] = [];
   private firstBedSent = false;
   private done = false;
@@ -45,20 +50,25 @@ export class Swarm {
     private timing: Timing,
     private hooks: SwarmHooks,
     customReceptionist?: ReceptionistFactory,
+    /** Use the shared availability memory (off for the offline eval). */
+    useMemory = false,
   ) {
     const rng = makeRng(request.seed);
     for (const { place, distanceKm, etaMin, byRoad } of planned) {
       const callRng = childRng(rng);
-      const human = customReceptionist?.(place, request, callRng, this.id) ?? null;
+      const memo = useMemory ? recall(place.id, request.need) : undefined;
+      const skip = memo?.status === "FULL" && memo.minutesAgo <= SKIP_IF_FULL_WITHIN_MIN;
+      const human = skip ? null : (customReceptionist?.(place, request, callRng, this.id) ?? null);
       const receptionist = human ?? new SimReceptionist(callRng, place, request, drawTruth(callRng, place, request));
-      this.sessions.push(
-        new CallSession(place, request, receptionist, classifier, timing, (s) => this.update(s), childRng(rng), {
-          distanceKm,
-          etaMin,
-          byRoad,
-          human: Boolean(human),
-        }),
-      );
+      const session = new CallSession(place, request, receptionist, classifier, timing, (s) => this.update(s), childRng(rng), {
+        distanceKm,
+        etaMin,
+        byRoad,
+        human: Boolean(human),
+        recent: memo ? { status: memo.status, minutesAgo: memo.minutesAgo, source: memo.source, skipped: skip } : undefined,
+      });
+      if (skip) session.skipWith("FULL", `Said full ${memo!.minutesAgo === 0 ? "just now" : `${memo!.minutesAgo} min ago`} to another search. Not called again.`);
+      this.sessions.push(session);
     }
   }
 
@@ -90,6 +100,7 @@ export class Swarm {
     const calls = this.calls;
     const replied = calls.filter((c) => ["AVAILABLE", "MAYBE", "FULL"].includes(c.status)).length;
     const summary: SwarmSummary = { swarmId: this.id, options: rank(calls), replied, total: calls.length };
+    this.summary = summary;
     if (!this.done) {
       this.done = true;
       this.hooks.onDone(summary);

@@ -9,6 +9,7 @@ import {
   type NeedKind,
   type Origin,
   type RankedOption,
+  type RouteStep,
   type ServerToClient,
   type SwarmSummary,
   type TranscriptLine,
@@ -18,6 +19,9 @@ import { cancelSpeech, speak, speakPhrase, isSpeaking } from "../voice/tts";
 import { startBargeIn, stopBargeIn } from "../voice/bargeIn";
 import { playChime, playDialBurst, playTick, setSoundsEnabled } from "../voice/sounds";
 import { SAY, join, shown, summaryPhrase, type Phrase } from "../lib/phrases";
+import { stepPhrase } from "../lib/directions";
+import type { HandoverInfo } from "../components/Handover";
+import { haversineKm } from "@swarm/shared";
 
 export type Phase = "idle" | "listening" | "askNeed" | "askMedicine" | "askArea" | "confirming" | "swarming" | "summary" | "holding" | "done";
 type Ctx = "request" | "need" | "medicine" | "area" | "confirm" | "command" | "yesno" | "swarm";
@@ -30,11 +34,12 @@ export interface Understanding {
   placeNative?: string;
   nearMe: boolean;
   ambulance: boolean;
+  govtOnly: boolean;
   rejectedAreaId?: string;
   condition?: string;
   patientAge?: number;
   emergency: boolean;
-  command?: "STOP" | "CALL_FIRST" | "CALL_NUMBER" | "DIRECTIONS" | "WIDER" | "SHARE" | "YES" | "NO" | "REPEAT";
+  command?: "STOP" | "CALL_FIRST" | "CALL_NUMBER" | "DIRECTIONS" | "WIDER" | "SHARE" | "YES" | "NO" | "REPEAT" | "CARD";
   optionIndex?: number;
   lang: Lang;
   lowConfidence: boolean;
@@ -47,6 +52,10 @@ export interface Draft {
   origin?: Origin;
   condition?: string;
   patientAge?: number;
+  /** Only government / ESI hospitals (free care, Ayushman Bharat). */
+  govtOnly?: boolean;
+  /** The search point came from the phone's GPS (so live turn-by-turn guidance can follow the user). */
+  originFromGps?: boolean;
 }
 
 export interface UIState {
@@ -75,12 +84,18 @@ export interface UIState {
   holdTarget?: RankedOption;
   holdResult?: { kept: boolean | null; transcript: TranscriptLine[] };
   /** Road route (lat, lng points) to the place being shown. */
-  route?: { placeId: string; points: [number, number][] };
+  route?: { placeId: string; points: [number, number][]; steps: RouteStep[] };
+  /** Handover card for the emergency desk (shown after a reservation, or on "show the card"). */
+  handover?: HandoverInfo;
+  /** Spoken turn-by-turn guidance: live (follows GPS) or a preview read-out of the route. */
+  guide?: { placeId: string; index: number; mode: "live" | "preview" };
   panel?: "directions" | "share";
   panelPlaceId?: string;
   question?: "wider" | "callNext" | "reserve";
   /** A "Maybe" place being called again. */
   recheckingId?: string;
+  /** Watch mode: "Maybe later" places re-called automatically in the background. */
+  watch?: { ids: string[]; nextAt: number; round: number };
   /** Private code that pairs this device with its own desk-mode phone(s). */
   deskCode: string;
   nextOption?: RankedOption;
@@ -160,6 +175,8 @@ export class Controller {
   private silenceCount = 0;
   private holdWaiter?: (r: { kept: boolean | null; transcript: TranscriptLine[] }) => void;
   private recheckWaiter?: (c: CallState | null) => void;
+  private watchTimer?: number;
+  private watchPending = new Set<string>();
   private countdownTimer?: number;
   private lastPhrase?: Phrase;
   /** A place mentioned before we knew what was needed ("I need help near Jayanagar"). */
@@ -203,7 +220,9 @@ export class Controller {
       if (r.swarmId === this.state.swarmId) this.holdWaiter?.(r);
     });
     this.socket.on("recheck:result", (r) => {
-      if (r.swarmId === this.state.swarmId) this.recheckWaiter?.(r.call);
+      if (r.swarmId !== this.state.swarmId) return;
+      if (r.call && this.watchPending.has(r.placeId)) return void this.onWatchResult(r.call);
+      this.recheckWaiter?.(r.call);
     });
   }
 
@@ -378,8 +397,31 @@ export class Controller {
     }
   };
   toggleTestMode = () => this.set({ testMode: !this.state.testMode });
+  toggleGovt = () => this.set({ draft: { ...this.state.draft, govtOnly: !this.state.draft.govtOnly } });
+
+  /** Family live-share link for the current search. */
+  liveUrl = () => (this.state.swarmId ? `${window.location.origin}/live/${this.state.swarmId}` : undefined);
+
+  /** Share the live search with family: the phone's share sheet if it has one, else the share panel. */
+  shareLive = async () => {
+    const url = this.liveUrl();
+    if (!url) return;
+    const text = "Follow my hospital search live on Swarm Caller:";
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Swarm Caller: live search", text, url });
+        return;
+      }
+    } catch {
+      /* cancelled: fall through to the panel */
+    }
+    this.set({ panel: "share" });
+  };
   toggleInterrupt = () => this.set({ interruptByVoice: !this.state.interruptByVoice });
-  closePanel = () => this.set({ panel: undefined });
+  closePanel = () => {
+    this.stopGuide();
+    this.set({ panel: undefined });
+  };
   dismissEmergency = () => this.set({ emergency: false });
 
   showDirections = (o: RankedOption) => {
@@ -388,6 +430,8 @@ export class Controller {
   };
 
   reset = () => {
+    this.stopWatch();
+    this.stopGuide();
     this.token++;
     stopListening();
     cancelSpeech();
@@ -458,7 +502,8 @@ export class Controller {
     const expect = ctx === "medicine" ? "medicine" : ctx === "need" || ctx === "request" ? undefined : "area";
     const u = await this.post<Understanding>("/api/understand", { text, confidence, expect });
     if (!u) return;
-    if (u.lang !== "en") this.set({ lang: u.lang });
+    // Auto language: speak Hindi or Kannada and the whole app (screen, voice, recogniser) follows.
+    if (u.lang !== "en") this.set({ lang: u.lang, chipLang: u.lang });
     if (u.emergency && !this.state.emergency) {
       this.set({ emergency: true });
       await this.say(SAY.emergency);
@@ -517,6 +562,7 @@ export class Controller {
         origin: d.origin,
         condition: u.condition ?? d.condition,
         patientAge: u.patientAge ?? d.patientAge,
+        govtOnly: u.govtOnly || d.govtOnly,
       },
     });
     // Couldn't hear clearly and nothing useful came through: ask to repeat, don't guess.
@@ -566,6 +612,7 @@ export class Controller {
         return this.listen("area");
       }
       body = pos;
+      this.set({ draft: { ...this.state.draft, originFromGps: true } });
     } else if (u.areaId) {
       body = { areaId: u.areaId };
     } else {
@@ -580,7 +627,7 @@ export class Controller {
       await this.say(SAY.notFound(u.placeText ?? ""));
       return this.listen("area");
     }
-    this.set({ draft: { ...this.state.draft, origin: r.origin }, areaButtons: [] });
+    this.set({ draft: { ...this.state.draft, origin: r.origin, originFromGps: Boolean(u.nearMe) }, areaButtons: [] });
     return this.confirm();
   }
 
@@ -589,7 +636,7 @@ export class Controller {
     const d = this.state.draft;
     const need = d.need!;
     this.set({ phase: "confirming", draft: { ...d, need }, wide: false, swarmId: undefined, source: undefined, calls: {}, order: [], summary: undefined, holdResult: undefined, holdTarget: undefined, route: undefined, question: undefined });
-    await this.say(SAY.confirm(need, d.needDetail, d.origin!.label));
+    await this.say(d.govtOnly ? join(SAY.confirm(need, d.needDetail, d.origin!.label), SAY.govtOnly) : SAY.confirm(need, d.needDetail, d.origin!.label));
     if (t !== this.token) return;
     // 3 seconds to say "stop" or correct it.
     this.set({ countdown: 3 });
@@ -604,6 +651,7 @@ export class Controller {
 
   private startSwarm(wide = false) {
     if (this.state.phase === "swarming") return;
+    this.stopWatch();
     clearInterval(this.countdownTimer);
     const d = this.state.draft;
     if (!d.origin) return;
@@ -620,6 +668,7 @@ export class Controller {
       seed: this.state.testMode ? 20261130 : undefined,
       deskCode: this.state.deskCode,
       demo: this.state.demo,
+      govtOnly: d.govtOnly,
     });
     void this.swarmListenLoop();
   }
@@ -650,19 +699,86 @@ export class Controller {
     return options.map((o) => ({ name: o.place.name, area: o.place.area, km: o.distanceKm, min: o.etaMin, status: o.status, contact: o.contact, timeHint: o.timeHint, note: o.note }));
   }
 
-  /** Real road route from the search point to a place, for the map. */
+  /** Real road route (shape + turn-by-turn steps) from the search point to a place. */
   private async fetchRoute(o: RankedOption) {
     const from = this.state.draft.origin;
     if (!from || this.state.route?.placeId === o.placeId) return;
     try {
       const q = new URLSearchParams({ fromLat: String(from.lat), fromLng: String(from.lng), toLat: String(o.place.lat), toLng: String(o.place.lng) });
       const res = await fetch(`/api/route?${q}`);
-      const { points } = (await res.json()) as { points: [number, number][] | null };
-      if (points?.length) this.set({ route: { placeId: o.placeId, points } });
+      const { points, steps } = (await res.json()) as { points: [number, number][] | null; steps: RouteStep[] };
+      if (points?.length) this.set({ route: { placeId: o.placeId, points, steps: steps ?? [] } });
     } catch {
       /* the map falls back to a straight line */
     }
   }
+
+  // ---------- spoken turn-by-turn guidance ----------
+  private geoWatch?: number;
+
+  /**
+   * Speak the way there. If the search used the phone's GPS, follow the user live and announce each turn
+   * as they reach it; otherwise read the route out step by step (a preview, e.g. on a laptop).
+   */
+  startGuide = async (o?: RankedOption, maxSteps = 99) => {
+    const target = o ?? this.state.holdTarget ?? this.state.summary?.options.find((x) => x.status === "AVAILABLE") ?? this.state.summary?.options[0];
+    if (!target) return;
+    this.stopGuide();
+    stopListening();
+    await this.fetchRoute(target);
+    const route = this.state.route;
+    if (!route || route.placeId !== target.placeId || !route.steps.length) return;
+    const t = ++this.token;
+    const mode: "live" | "preview" = this.state.draft.originFromGps && navigator.geolocation ? "live" : "preview";
+    this.set({ guide: { placeId: target.placeId, index: 0, mode }, panel: "directions", panelPlaceId: target.placeId });
+    const name = target.place.name;
+    if (mode === "preview") {
+      for (let i = 0; i < Math.min(route.steps.length, maxSteps); i++) {
+        if (t !== this.token || this.state.guide?.placeId !== target.placeId) return;
+        this.set({ guide: { placeId: target.placeId, index: i, mode } });
+        await this.say(stepPhrase(route.steps[i], name));
+        await sleep(500);
+      }
+      if (t === this.token) this.set({ guide: undefined });
+      return;
+    }
+    // Live: announce the first step now, then each next step as the user gets within 40 m of it.
+    let next = 0;
+    const announce = async (i: number) => {
+      this.set({ guide: { placeId: target.placeId, index: i, mode } });
+      await this.say(stepPhrase(route.steps[i], name));
+      if (route.steps[i].type === "arrive") this.stopGuide();
+    };
+    await announce(next++);
+    this.geoWatch = navigator.geolocation.watchPosition(
+      (p) => {
+        if (!this.state.guide || next >= route.steps.length) return;
+        const [lat, lng] = route.steps[next].at;
+        if (haversineKm(p.coords.latitude, p.coords.longitude, lat, lng) * 1000 < 40) void announce(next++);
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 2000 },
+    );
+  };
+
+  /** The big card the family shows at reception. */
+  showHandover = (o?: RankedOption) => {
+    const target = o ?? this.state.holdTarget ?? this.state.summary?.options.find((x) => x.status === "AVAILABLE") ?? this.state.summary?.options[0];
+    if (!target) return;
+    const d = this.state.draft;
+    const ref = `SC-${(this.state.swarmId ?? "0000").replace(/-/g, "").slice(0, 4).toUpperCase()}`;
+    this.set({ handover: { option: target, need: d.need ?? "ER", needDetail: d.needDetail, condition: d.condition, patientAge: d.patientAge, at: Date.now(), ref } });
+  };
+  closeHandover = () => this.set({ handover: undefined });
+
+  stopGuide = () => {
+    if (this.geoWatch !== undefined) navigator.geolocation.clearWatch(this.geoWatch);
+    this.geoWatch = undefined;
+    if (this.state.guide) {
+      cancelSpeech();
+      this.set({ guide: undefined });
+    }
+  };
 
   private async onSwarmDone(summary: SwarmSummary): Promise<void> {
     this.token++;
@@ -684,8 +800,67 @@ export class Controller {
       this.set({ question: "wider" });
       return this.listen("yesno");
     }
+    // Nothing free yet, but some said "maybe later": keep re-calling them in the background.
+    if (!summary.options.some((o) => o.status === "AVAILABLE") && this.watchable(summary.options).length) {
+      this.startWatch();
+      await this.say(SAY.watching(this.state.watch!.ids.length));
+    }
     await this.say(SAY.nextPrompt);
     return this.listen("command");
+  }
+
+  // ---------- watch mode ----------
+  private watchable(options: RankedOption[]) {
+    return options.filter((o) => o.status === "MAYBE" && (!o.note || o.note.startsWith("May have") || o.note.startsWith("Unclear"))).map((o) => o.placeId);
+  }
+
+  /** Start (or restart) watching the "maybe later" places. Public: the "Keep checking" button. */
+  startWatch = () => {
+    const ids = this.watchable(this.state.summary?.options ?? []);
+    if (!ids.length) return;
+    const every = this.state.testMode ? 25_000 : 60_000;
+    this.set({ watch: { ids, nextAt: Date.now() + every, round: 0 } });
+    window.clearInterval(this.watchTimer);
+    this.watchTimer = window.setInterval(() => this.watchTick(every), 1000);
+  };
+
+  stopWatch = () => {
+    window.clearInterval(this.watchTimer);
+    this.watchPending.clear();
+    this.set({ watch: undefined });
+  };
+
+  private watchTick(every: number) {
+    const w = this.state.watch;
+    if (!w || !this.state.swarmId) return this.stopWatch();
+    // Don't interrupt the user: only re-call while results are on screen and nothing else is happening.
+    const quiet = (this.state.phase === "summary" || this.state.phase === "done") && !this.state.recheckingId && !this.watchPending.size;
+    if (Date.now() < w.nextAt || !quiet) return this.set({ watch: { ...w } });
+    if (w.round >= 5) return this.stopWatch();
+    for (const id of w.ids) {
+      this.watchPending.add(id);
+      this.socket.emit("recheck:request", { swarmId: this.state.swarmId, placeId: id });
+    }
+    this.set({ watch: { ...w, nextAt: Date.now() + every, round: w.round + 1 } });
+  }
+
+  private async onWatchResult(call: CallState) {
+    this.watchPending.delete(call.placeId);
+    const options = (this.state.summary?.options ?? []).map((o) => (o.placeId === call.placeId ? { ...o, status: call.status, note: call.note, timeHint: call.timeHint, contact: call.contact ?? o.contact } : o));
+    this.set({ calls: { ...this.state.calls, [call.placeId]: call }, summary: this.state.summary ? { ...this.state.summary, options } : undefined });
+    const w = this.state.watch;
+    if (call.status !== "MAYBE" && w) this.set({ watch: { ...w, ids: w.ids.filter((id) => id !== call.placeId) } });
+    if (call.status === "AVAILABLE") {
+      // Something freed up: stop watching and tell the family straight away.
+      this.stopWatch();
+      const opt = options.find((o) => o.placeId === call.placeId)!;
+      stopListening();
+      playChime();
+      this.set({ question: "reserve", nextOption: opt, phase: "summary" });
+      await this.say(SAY.nowAvailable(call.place.name));
+      return this.listen("yesno");
+    }
+    if (this.state.watch && !this.state.watch.ids.length) this.stopWatch();
   }
 
   private async runCommand(u: Pick<Understanding, "command" | "optionIndex">): Promise<void> {
@@ -713,13 +888,14 @@ export class Controller {
       case "DIRECTIONS": {
         const target = s.holdTarget ?? options.find((o) => o.status === "AVAILABLE") ?? options[0];
         if (!target) return;
-        this.showDirections(target);
-        await this.say(SAY.directions);
-        return this.listen("command");
+        return this.startGuide(target);
       }
       case "SHARE":
         this.set({ panel: "share" });
         await this.say(SAY.sharing);
+        return;
+      case "CARD":
+        this.showHandover();
         return;
       case "REPEAT":
         if (s.summary) {
@@ -775,6 +951,7 @@ export class Controller {
   }
 
   private async hold(option: RankedOption): Promise<void> {
+    this.stopWatch();
     const name = option.place.name;
     this.set({ phase: "holding", holdTarget: option, holdResult: undefined, question: undefined });
     void this.fetchRoute(option);
@@ -790,9 +967,12 @@ export class Controller {
     if (fresh) this.set({ calls: { ...this.state.calls, [option.placeId]: { ...fresh, transcript: [...fresh.transcript, ...result.transcript] } } });
     this.set({ holdResult: { kept: result.kept, transcript: result.transcript } });
     if (result.kept) {
+      const wasDemo = this.state.demo;
       this.set({ phase: "done", panel: "directions", panelPlaceId: option.placeId, demo: false });
+      this.showHandover(option);
       await this.say(SAY.kept(name, option.contact));
-      return;
+      this.closeHandover();
+      return this.startGuide(option, wasDemo ? 3 : 99);
     }
     if (result.kept === false) {
       const options = this.state.summary?.options ?? [];

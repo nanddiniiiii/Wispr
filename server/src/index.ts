@@ -12,6 +12,8 @@ import { DeskRegistry } from "./desk";
 import { BLR_VIEWBOX, geocode, reverseGeocode, roadRoute } from "./geo/osm";
 import { planCalls } from "./geo/places";
 import { understandRules } from "./nlu/extract";
+import { classifyRules } from "./classify/classifier";
+import { remember } from "./memory";
 import { guessAreas } from "./nlu/fuzzy";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -81,7 +83,8 @@ app.post("/api/locate", async (req, res) => {
 app.get("/api/route", async (req, res) => {
   const [fLat, fLng, tLat, tLng] = ["fromLat", "fromLng", "toLat", "toLng"].map((k) => num(req.query[k]));
   if (![fLat, fLng, tLat, tLng].every(Number.isFinite)) return res.status(400).json({ error: "bad coordinates" });
-  res.json({ points: await roadRoute({ lat: fLat, lng: fLng }, { lat: tLat, lng: tLng }) });
+  const r = await roadRoute({ lat: fLat, lng: fLng }, { lat: tLat, lng: tLng });
+  res.json({ points: r?.points ?? null, steps: r?.steps ?? [] });
 });
 
 /** Accept only well-formed search requests; anything else is ignored (never crashes the server). */
@@ -105,6 +108,7 @@ function cleanRequest(r: unknown): SwarmRequest | null {
     seed: Number.isFinite(num(q.seed)) ? Math.floor(num(q.seed)) : undefined,
     deskCode: str(q.deskCode, 8)?.toUpperCase(),
     demo: q.demo === true,
+    govtOnly: q.govtOnly === true,
   };
 }
 
@@ -136,8 +140,10 @@ io.on("connection", (socket) => {
       activeSwarm?.stop();
 
       const testMode = req.seed !== undefined;
-      const { calls: planned, source } = await planCalls(req.need, req.origin, req.wide);
+      const { calls: planned, source } = await planCalls(req.need, req.origin, req.wide, false, req.govtOnly);
       if (!planned.length) return socket.emit("swarm:failed", { reason: "no-places" });
+      // Everything about a search goes to its own room: the caller plus any family members watching live.
+      const to = () => io.to(`watch:${swarm.id}`);
       const swarm = new Swarm(
         req,
         planned,
@@ -145,14 +151,23 @@ io.on("connection", (socket) => {
         // The guided demo runs a little faster so it fits in about a minute.
         { speed: req.demo ? 0.65 : 1, retryWaitMs: req.demo ? 4_000 : testMode ? 8_000 : 30_000 },
         {
-          onUpdate: (call) => socket.emit("call:update", { swarmId: swarm.id, call }),
-          onFirstBed: (placeId) => socket.emit("swarm:firstBed", { swarmId: swarm.id, placeId }),
-          onDone: (summary) => socket.emit("swarm:done", summary),
+          onUpdate: (call) => {
+            to().emit("call:update", { swarmId: swarm.id, call });
+            // Remember real answers (not ones that came from memory) for the next family.
+            if ((call.status === "AVAILABLE" || call.status === "MAYBE" || call.status === "FULL") && !call.recent?.skipped && !call.note?.startsWith("Call failed")) {
+              remember(call.placeId, req.need, { status: call.status, note: call.note, contact: call.contact, source: call.human ? "desk" : "call" });
+            }
+          },
+          onFirstBed: (placeId) => to().emit("swarm:firstBed", { swarmId: swarm.id, placeId }),
+          onDone: (summary) => to().emit("swarm:done", summary),
         },
         (place, request, _rng, swarmId) => desks.receptionistFor(place, request, swarmId),
+        true,
       );
+      swarm.source = source;
       activeSwarm = swarm;
       swarms.set(swarm.id, swarm);
+      void socket.join(`watch:${swarm.id}`);
       socket.emit("swarm:started", { swarmId: swarm.id, request: req, calls: swarm.calls, source });
       await swarm.run();
       // keep it around for "reserve it" / "call again", then forget it
@@ -172,7 +187,10 @@ io.on("connection", (socket) => {
         return;
       }
       const res = await session.holdBed();
-      socket.emit("hold:result", { swarmId, placeId, kept: res.kept, transcript: res.transcript });
+      const need = swarms.get(swarmId)!.request.need;
+      // Reserved for this family (or already gone): either way, not free for the next family.
+      if (res.kept !== null) remember(placeId, need, { status: "FULL", note: res.kept ? "Reserved for another family" : undefined, source: "call" });
+      io.to(`watch:${swarmId}`).emit("hold:result", { swarmId, placeId, kept: res.kept, transcript: res.transcript });
     }),
   );
 
@@ -180,11 +198,41 @@ io.on("connection", (socket) => {
     "recheck:request",
     safe(async ({ swarmId, placeId }: { swarmId: string; placeId: string }) => {
       const session = swarms.get(swarmId)?.session(placeId);
-      socket.emit("recheck:result", { swarmId, placeId, call: session ? await session.recheck() : null });
+      const call = session ? await session.recheck() : null;
+      if (call && (call.status === "AVAILABLE" || call.status === "MAYBE" || call.status === "FULL")) {
+        remember(placeId, swarms.get(swarmId)!.request.need, { status: call.status, note: call.note, contact: call.contact, source: "call" });
+      }
+      if (call) io.to(`watch:${swarmId}`).emit("recheck:result", { swarmId, placeId, call });
+      else socket.emit("recheck:result", { swarmId, placeId, call: null });
+    }),
+  );
+
+  // Family live-share: a read-only viewer joins a search by its (unguessable) id.
+  socket.on(
+    "watch:join",
+    safe(({ swarmId }: { swarmId: string }) => {
+      const swarm = typeof swarmId === "string" ? swarms.get(swarmId) : undefined;
+      if (!swarm) return socket.emit("watch:snapshot", null);
+      void socket.join(`watch:${swarm.id}`);
+      socket.emit("watch:snapshot", { swarmId: swarm.id, request: swarm.request, calls: swarm.calls, source: swarm.source, summary: swarm.summary, startedAt: swarm.startedAt });
     }),
   );
 
   socket.on("desk:join", safe(({ code }: { code: string }) => desks.join(socket.id, String(code ?? "").toUpperCase())));
+  // A desk posts an update by voice for the place it answered for: "two ICU beds free", "oxygen is finished".
+  socket.on(
+    "desk:update",
+    safe(({ placeId, need, text }: { placeId: string; need: string; text: string }) => {
+      const u = understandRules(String(text ?? "").slice(0, 300));
+      const kind = u.need ?? (NEED_KINDS.includes(need as NeedKind) ? (need as NeedKind) : undefined);
+      if (typeof placeId !== "string" || !placeId || !kind) return socket.emit("desk:updated", { placeId: String(placeId), status: null });
+      const c = classifyRules(String(text), 0.9, { expect: "MAIN", need: kind });
+      const status = c.intent === "AVAILABLE" ? "AVAILABLE" : c.intent === "FULL" ? "FULL" : c.intent === "MAYBE" || c.intent === "DIFFERENT_BED" ? "MAYBE" : null;
+      if (status) remember(placeId, kind, { status, note: c.note, contact: c.contact, source: "desk" });
+      socket.emit("desk:updated", { placeId, status });
+    }),
+  );
+
   socket.on("desk:leave", safe(() => desks.leave(socket.id)));
   socket.on(
     "desk:reply",

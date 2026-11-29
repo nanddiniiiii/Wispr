@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { AREAS, NEED_SHORT, type Lang, type NeedKind, type Place, type RankedOption } from "@swarm/shared";
+import { AREAS, NEED_SHORT, type Lang, type NeedKind, type Place, type RankedOption, type RouteStep } from "@swarm/shared";
 import { useController } from "../flow/useController";
 import { MicButton } from "./MicButton";
 import { SwarmMap } from "./SwarmMap";
 import { HospitalCard } from "./HospitalCard";
 import { STATUS_UI, directionsUrl } from "../lib/status";
 import { useInstall } from "../lib/install";
-import { EXAMPLES, REAL_TABLE, SETTINGS, STATUS_LABEL, UI, conditionText, fmt, noteText } from "../lib/i18n";
+import { stepPhrase } from "../lib/directions";
+import { shown } from "../lib/phrases";
+import { Handover } from "./Handover";
+import { EXAMPLES, REAL_TABLE, SETTINGS, STATUS_LABEL, UI, conditionText, fmt, noteText, watchLine } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
 
 
@@ -106,6 +109,7 @@ export function Caller() {
                 {origin && <Chip>📍 {origin.label}</Chip>}
                 {s.locating && <Chip>📍 …</Chip>}
                 {s.draft.condition && <Chip>{conditionText(s.draft.condition, L)}</Chip>}
+                {s.draft.govtOnly && <Chip>{UI.govtChip[L]}</Chip>}
                 {s.draft.patientAge && <Chip>{s.draft.patientAge} {L === "hi" ? "साल" : L === "kn" ? "ವರ್ಷ" : "yrs"}</Chip>}
               </div>
             )}
@@ -130,6 +134,14 @@ export function Caller() {
                       <span className="block text-[11px] font-normal text-ink-soft">{UI.deskSub[L]}</span>
                     </button>
                   </div>
+                  <button
+                    onClick={c.toggleGovt}
+                    role="switch"
+                    aria-checked={Boolean(s.draft.govtOnly)}
+                    className={`w-full rounded-xl border px-3 py-2 text-sm font-semibold ${s.draft.govtOnly ? "border-brand bg-brand text-white" : "border-line text-ink-soft hover:border-brand"}`}
+                  >
+                    {UI.govtToggle[L]} {s.draft.govtOnly ? "✓" : ""}
+                  </button>
                   <p className="pt-2 text-center text-xs font-medium text-ink-soft">{UI.orSay[L]}</p>
                   {EXAMPLES[L].map((e) => (
                     <button key={e} onClick={() => c.submitText(e)} className="block w-full rounded-lg border border-line px-3 py-2 text-left text-sm hover:border-brand hover:bg-brand-soft">
@@ -198,10 +210,50 @@ export function Caller() {
                   <span>
                     <b>{fmt.replied(L, replied, calls.length)}</b> · <b className="text-ok">{fmt.beds(L, beds)}</b> · {elapsed}s
                   </span>
-                  <button onClick={() => c.submitText("stop")} className="rounded-md bg-card px-3 py-1 font-semibold text-bad shadow-sm">{UI.stop[L]}</button>
+                  <span className="flex gap-2">
+                    {s.swarmId && (
+                      <button onClick={() => void c.shareLive()} className="rounded-md bg-card px-3 py-1 font-semibold text-brand shadow-sm">
+                        {UI.shareLiveShort[L]}
+                      </button>
+                    )}
+                    <button onClick={() => c.submitText("stop")} className="rounded-md bg-card px-3 py-1 font-semibold text-bad shadow-sm">{UI.stop[L]}</button>
+                  </span>
                 </div>
               )}
 
+              {s.panel === "directions" && panelPlace && (
+                <DirectionsCard
+                  lang={L}
+                  place={panelPlace}
+                  contact={s.summary?.options.find((o) => o.placeId === s.panelPlaceId)?.contact}
+                  steps={s.route?.placeId === s.panelPlaceId ? (s.route?.steps ?? []) : []}
+                  guideIndex={s.guide?.placeId === s.panelPlaceId ? s.guide?.index : undefined}
+                  guideMode={s.guide?.mode}
+                  held={s.holdTarget?.placeId === s.panelPlaceId && s.holdResult?.kept === true}
+                  onGuide={() => {
+                    const o = s.summary?.options.find((x) => x.placeId === s.panelPlaceId);
+                    if (o) void c.startGuide(o);
+                  }}
+                  onStop={c.stopGuide}
+                  onCard={() => c.showHandover(s.summary?.options.find((x) => x.placeId === s.panelPlaceId))}
+                  onClose={c.closePanel}
+                />
+              )}
+              {s.watch && (
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-brand bg-brand-soft px-3 py-2 text-xs">
+                  <span>
+                    <b className="text-brand">{UI.watchOn[L]}</b> · {watchLine(L, s.watch.ids.length, Math.max(0, Math.ceil((s.watch.nextAt - Date.now()) / 1000)), s.watch.round)}
+                  </span>
+                  <button onClick={c.stopWatch} className="rounded-md bg-card px-2 py-1 font-semibold text-bad">
+                    {UI.stopWatching[L]}
+                  </button>
+                </div>
+              )}
+              {!s.watch && s.phase === "summary" && s.summary?.options.some((o) => o.status === "MAYBE") && (
+                <button onClick={c.startWatch} className="mb-2 w-full rounded-lg border border-brand px-3 py-2 text-xs font-semibold text-brand hover:bg-brand-soft">
+                  {UI.watchStart[L]}
+                </button>
+              )}
               {(s.phase === "summary" || s.phase === "holding" || s.phase === "done") && s.summary && (
                 <Summary
                   lang={L}
@@ -263,7 +315,15 @@ export function Caller() {
         {/* ---------- Swarm column ---------- */}
         <section className="flex min-w-0 flex-col gap-4">
           <div className="relative h-[240px] overflow-hidden rounded-2xl sm:h-[300px] border border-line shadow-sm lg:h-[380px]">
-            <SwarmMap origin={origin} calls={s.calls} order={s.order} highlightId={s.route?.placeId} route={s.route?.points} onPick={(id) => c.listenIn(id)} />
+            <SwarmMap
+              origin={origin}
+              calls={s.calls}
+              order={s.order}
+              highlightId={s.route?.placeId}
+              route={s.route?.points}
+              guidePoint={s.guide && s.route?.placeId === s.guide.placeId ? s.route.steps[s.guide.index]?.at : undefined}
+              onPick={(id) => c.listenIn(id)}
+            />
             {calls.length > 0 && (
               <div className="pointer-events-none absolute left-3 top-3 z-[500] rounded-lg bg-card/95 px-3 py-2 text-xs shadow">
                 <p className="font-semibold">
@@ -305,9 +365,9 @@ export function Caller() {
         </section>
       </main>
 
-      {s.panel === "directions" && s.panelPlaceId && panelPlace && <DirectionsPanel lang={L} place={panelPlace} route={s.route?.placeId === s.panelPlaceId} contact={s.summary?.options.find((o) => o.placeId === s.panelPlaceId)?.contact} onClose={c.closePanel} />}
+      {s.handover && <Handover info={s.handover} lang={L} onClose={c.closeHandover} />}
       {deskHelp && <DeskHelp lang={L} code={s.deskCode} desks={s.desksOnline} onClose={() => setDeskHelp(false)} />}
-      {s.panel === "share" && s.summary && <SharePanel lang={L} options={s.summary.options} onClose={c.closePanel} />}
+      {s.panel === "share" && <SharePanel lang={L} options={s.summary?.options ?? []} liveUrl={c.liveUrl()} onClose={c.closePanel} />}
 
       {s.phase !== "idle" && (
         <div className="fixed inset-x-0 bottom-0 z-[1500] border-t border-line bg-card/95 px-4 py-3 shadow-[0_-4px_16px_rgba(15,27,45,0.08)] backdrop-blur lg:hidden">
@@ -539,31 +599,91 @@ function Summary(p: {
   );
 }
 
-function DirectionsPanel({ lang, place, route, contact, onClose }: { lang: Lang; place: Place; route: boolean; contact?: string; onClose: () => void }) {
-  const title = { en: `Directions to ${place.name}`, hi: `${place.name} का रास्ता`, kn: `${place.name} ಗೆ ದಾರಿ` }[lang];
+const D = {
+  title: { en: "Directions to", hi: "रास्ता:", kn: "ದಾರಿ:" },
+  guide: { en: "🔊 Speak the way", hi: "🔊 रास्ता बोलकर बताओ", kn: "🔊 ದಾರಿ ಹೇಳಿ" },
+  stop: { en: "■ Stop", hi: "■ रोकें", kn: "■ ನಿಲ್ಲಿಸಿ" },
+  live: { en: "Live: follows your GPS and speaks each turn", hi: "लाइव: आपके GPS के साथ हर मोड़ बताता है", kn: "ಲೈವ್: ನಿಮ್ಮ GPS ಅನುಸರಿಸಿ ಪ್ರತಿ ತಿರುವು ಹೇಳುತ್ತದೆ" },
+  preview: { en: "Preview: reading the route aloud", hi: "पूर्वावलोकन: रास्ता पढ़कर सुना रहे हैं", kn: "ಮುನ್ನೋಟ: ದಾರಿ ಓದಿ ಹೇಳುತ್ತಿದೆ" },
+  card: { en: "🪪 Handover card", hi: "🪪 हैंडओवर कार्ड", kn: "🪪 ಹಸ್ತಾಂತರ ಕಾರ್ಡ್" },
+  loading: { en: "Getting the road route…", hi: "सड़क का रास्ता ले रहे हैं…", kn: "ರಸ್ತೆ ದಾರಿ ಪಡೆಯುತ್ತಿದ್ದೇವೆ…" },
+};
+
+function DirectionsCard(p: {
+  lang: Lang;
+  place: Place;
+  contact?: string;
+  steps: RouteStep[];
+  guideIndex?: number;
+  guideMode?: "live" | "preview";
+  held: boolean;
+  onGuide: () => void;
+  onStop: () => void;
+  onCard: () => void;
+  onClose: () => void;
+}) {
+  const L = p.lang;
+  const guiding = p.guideIndex !== undefined;
   return (
-    <Modal onClose={onClose} title={title}>
-      <p className="text-sm text-ink-soft">
-        {place.area}
-        {contact ? ` · ${UI.askFor[lang]} ${contact}` : ""}
-      </p>
-      {route && <p className="mt-1 text-xs text-ink-soft">🛣 The road route is drawn on the map.</p>}
-      <a href={directionsUrl(place.lat, place.lng)} target="_blank" rel="noreferrer" className="mt-4 block rounded-lg bg-brand py-3 text-center font-semibold text-white">
-        Google Maps ↗
-      </a>
-      {place.phone && (
-        <a href={`tel:${place.phone.replace(/[^+\d]/g, "")}`} className="mt-2 block rounded-lg border border-line py-3 text-center font-semibold">
-          📞 {place.phone}
+    <div className="mb-3 rounded-xl border border-brand bg-card p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-brand">🧭 {D.title[L]}</p>
+          <p className="truncate font-bold">{p.place.name}</p>
+          <p className="text-xs text-ink-soft">
+            {p.place.area}
+            {p.contact ? ` · ${UI.askFor[L]} ${p.contact}` : ""}
+          </p>
+        </div>
+        <button onClick={p.onClose} aria-label="Close" className="rounded-md px-2 text-lg leading-none text-ink-soft hover:bg-paper">
+          ×
+        </button>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {guiding ? (
+          <button onClick={p.onStop} className="rounded-md border border-bad px-3 py-1.5 text-xs font-semibold text-bad">
+            {D.stop[L]}
+          </button>
+        ) : (
+          <button onClick={p.onGuide} disabled={!p.steps.length} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+            {D.guide[L]}
+          </button>
+        )}
+        <a href={directionsUrl(p.place.lat, p.place.lng)} target="_blank" rel="noreferrer" className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">
+          Google Maps ↗
         </a>
+        {p.place.phone && (
+          <a href={`tel:${p.place.phone.replace(/[^+\d]/g, "")}`} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">
+            📞 {p.place.phone}
+          </a>
+        )}
+        {p.held && (
+          <button onClick={p.onCard} className="rounded-md border border-brand px-3 py-1.5 text-xs font-semibold text-brand">
+            {D.card[L]}
+          </button>
+        )}
+      </div>
+      {guiding && p.guideMode && <p className="mt-2 text-[11px] font-semibold text-call">{p.guideMode === "live" ? D.live[L] : D.preview[L]}</p>}
+      {p.steps.length ? (
+        <ol className="mt-2 max-h-40 space-y-1 overflow-y-auto text-xs">
+          {p.steps.map((st, i) => (
+            <li key={i} className={`rounded px-2 py-1 ${i === p.guideIndex ? "bg-brand text-white" : i < (p.guideIndex ?? -1) ? "text-ink-soft line-through" : ""}`}>
+              {i + 1}. {shown(stepPhrase(st, p.place.name), L)}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="mt-2 text-xs text-ink-soft">{D.loading[L]}</p>
       )}
-      <p className="mt-2 text-xs text-ink-soft">{place.real ? "Real place from OpenStreetMap. Its answer in this prototype was simulated, so call before going." : "Demo place."}</p>
-    </Modal>
+      {!p.place.real && <p className="mt-2 text-[11px] text-ink-soft">Demo place.</p>}
+    </div>
   );
 }
 
-function SharePanel({ lang, options, onClose }: { lang: Lang; options: RankedOption[]; onClose: () => void }) {
+function SharePanel({ lang, options, liveUrl, onClose }: { lang: Lang; options: RankedOption[]; liveUrl?: string; onClose: () => void }) {
   const text =
-    "Swarm Caller search (prototype, answers simulated):\n" +
+    (liveUrl ? `Follow the search live: ${liveUrl}\n\n` : "") +
+    (options.length ? "Swarm Caller search (prototype, answers simulated):\n" : "") +
     options
       .map((o, i) => {
         const h = o.place;
@@ -571,7 +691,16 @@ function SharePanel({ lang, options, onClose }: { lang: Lang; options: RankedOpt
       })
       .join("\n");
   return (
-    <Modal onClose={onClose} title={UI.share[lang]}>
+    <Modal onClose={onClose} title={liveUrl ? UI.shareLive[lang] : UI.share[lang]}>
+      {liveUrl && (
+        <div className="mb-3 rounded-lg border border-brand bg-brand-soft p-3 text-sm">
+          <p className="font-semibold text-brand">📡 {liveUrl}</p>
+          <p className="mt-1 text-xs text-ink-soft">{UI.liveLinkHelp[lang]}</p>
+          <button onClick={() => void navigator.clipboard?.writeText(liveUrl)} className="mt-2 rounded-md border border-brand bg-card px-3 py-1 text-xs font-semibold text-brand">
+            Copy link
+          </button>
+        </div>
+      )}
       <pre className="whitespace-pre-wrap rounded-lg bg-paper p-3 text-xs">{text}</pre>
       <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="mt-4 block rounded-lg bg-[#1f9d55] py-3 text-center font-semibold text-white">
         WhatsApp ↗

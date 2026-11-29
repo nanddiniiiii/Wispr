@@ -14,6 +14,16 @@ Swarm Caller is voice-first on both sides:
 4. **It speaks a ranked answer:** who has it, who to ask for, how many minutes away by road.
 5. **You say "call the first one"** and it calls back to reserve it, then shows the real road route. If it's gone, it offers the next one.
 
+### What makes it different
+
+- **📡 Family live-share.** One link and the family (in another city) watches the same 12 calls happen live, read-only.
+- **🏛 Government / Ayushman filter.** Say "sarkari hospital" or "I have an Ayushman card" and it calls only government and ESI hospitals.
+- **👀 Watch mode.** Nothing free yet? It keeps re-calling the "maybe later" places every minute and speaks up the moment one frees.
+- **🧭 Spoken turn-by-turn directions** in English, Hindi or Kannada: live with GPS, or read aloud as a preview, with the current turn on the map.
+- **🪪 Handover card** for the emergency desk: patient, need, who to ask for and arrival time, in English and the family's language, with a QR code.
+- **🕘 Availability memory.** Answers are shared for 30 minutes, so the next family sees "heard 'available' 8 min ago" and places that just said "full" aren't called again. Desks can also post updates by voice ("two ICU beds free"). This is the start of the live bed registry India doesn't have.
+- **🗣 Auto language.** Speak Hindi or Kannada and the screen, the voice and the recogniser all switch.
+
 ### What it can find
 
 | Need | Who gets called | Example |

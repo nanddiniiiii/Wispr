@@ -13,6 +13,17 @@ One request, end to end. Each stage says **where it runs** and whether it is **r
 | 7 | **Answering.** Ranked top 3 (available first, then by road time), spoken in the user's language; "call the first one" makes a second call to reserve it (simulated), then shows the OSRM road route and directions. | Server (ranking, route) + browser (speech, map) | Ranking and route real; the reservation is simulated and labelled "Demo reservation completed" | [`client/src/flow/controller.ts`](../client/src/flow/controller.ts) |
 | 8 | **Speaking.** The app's replies in English, Hindi or Kannada; native voices when the device has them. | The user's device text-to-speech | Real | [`client/src/voice/tts.ts`](../client/src/voice/tts.ts) |
 
+## Beyond one search
+
+| Feature | How it works | Code |
+|---|---|---|
+| **Family live-share** | Every search has its own Socket.io room keyed by an unguessable id; `/live/<id>` joins it read-only and gets a snapshot, then live updates. | [`server/src/index.ts`](../server/src/index.ts), [`client/src/components/Watch.tsx`](../client/src/components/Watch.tsx) |
+| **Government / Ayushman** | "sarkari", "government", "Ayushman", "free treatment" set a flag; only government, ESI and public hospitals (and blood banks) are called. | [`server/src/geo/places.ts`](../server/src/geo/places.ts) |
+| **Watch mode** | When nothing is free, the app re-calls the "maybe later" places every minute (up to 5 rounds) in the background and speaks up when one frees. | [`client/src/flow/controller.ts`](../client/src/flow/controller.ts) |
+| **Spoken directions** | OSRM route steps → instructions in English / Hindi / Kannada. Live mode follows GPS and announces each turn within 40 m; preview mode reads the route aloud. | [`client/src/lib/directions.ts`](../client/src/lib/directions.ts) |
+| **Handover card** | Patient, need, contact and arrival time, in English plus the family's language, with a QR code of the same text. | [`client/src/components/Handover.tsx`](../client/src/components/Handover.tsx) |
+| **Availability memory** | Answers are kept for 30 minutes and shared across searches; places that said "full" in the last 10 minutes aren't called again. Desks can post updates by voice. Every remembered answer shows its age and source. | [`server/src/memory.ts`](../server/src/memory.ts) |
+
 ## Why the calls are simulated
 
 Phoning real hospitals with an automated caller, without their agreement, would be spam and could tie up an emergency line. A real deployment would use a telephony provider (Exotel / Twilio) with partner hospitals that opt in. Everything around the call is real, so swapping the simulated front desk for a phone line changes one component: the `Receptionist` interface in [`server/src/sim/receptionist.ts`](../server/src/sim/receptionist.ts), which desk mode already implements with a real human.

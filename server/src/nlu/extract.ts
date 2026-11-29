@@ -2,7 +2,7 @@ import { AREAS, type Area, type Lang, type NeedKind } from "@swarm/shared";
 import { guessAreas, similarity } from "./fuzzy";
 import { toLatin } from "./translit";
 
-export type Command = "STOP" | "CALL_FIRST" | "CALL_NUMBER" | "DIRECTIONS" | "WIDER" | "SHARE" | "YES" | "NO" | "REPEAT";
+export type Command = "STOP" | "CALL_FIRST" | "CALL_NUMBER" | "DIRECTIONS" | "WIDER" | "SHARE" | "YES" | "NO" | "REPEAT" | "CARD";
 
 export interface Understanding {
   need?: NeedKind;
@@ -18,6 +18,8 @@ export interface Understanding {
   nearMe: boolean;
   /** Asked for an ambulance: the app says "call 108" (it does not dispatch ambulances). */
   ambulance: boolean;
+  /** "government hospital", "sarkari", "Ayushman card", "free treatment": only government / ESI places. */
+  govtOnly: boolean;
   /** Area mentioned but negated, e.g. "not Whitefield, Marathahalli" */
   rejectedAreaId?: string;
   condition?: string;
@@ -129,12 +131,14 @@ function needOf(t: string, raw: string): { need?: NeedKind; detail?: string } {
   return {};
 }
 
+const GOVT = /\b(government|govt|sarkari|sarkaari|sarakari|sarakaari|sarkar|ayushman|aayushman|pmjay|pm jay|abhay|arogya karnataka|free treatment|free hospital|muft|muft ilaaj|esi|esic|cghs|public hospital|cheap|affordable|no money|paisa nahi|duddu illa)\b/;
+
 const AMBULANCE = /\b(ambulance|ambulence|embulens|aambulens|ambulans|108)\b/;
 
 const NEAR_ME = /\b(near me|nearby|near by|around me|my location|current location|where i am|mere paas|mere pass|mere aas paas|aas paas|yahan|nanna hattira|illi hattira|hattiradalli|nearest)\b/;
 
 const STOP_WORDS = new Set(
-  "a an the my our me i we us please urgent urgently now right asap quickly fast immediately need needs want looking for find get bed beds icu nicu ventilator oxygen cylinder blood medicine hospital hospitals pharmacy area place mujhe hume humein chahiye chahie jaldi abhi koi ek bed beku nanage bega eega yaava any some is are be there here road help someone somebody anyone emergency madad sahayam sahaya sahaaya chaahie chahiye chahie bekagide can you".split(" "),
+  "a an the my our me i we us please urgent urgently now right asap quickly fast immediately need needs want looking for find get bed beds icu nicu ventilator oxygen cylinder blood medicine hospital hospitals pharmacy area place mujhe hume humein chahiye chahie jaldi abhi koi ek bed beku nanage bega eega yaava any some is are be there here road help someone somebody anyone emergency madad sahayam sahaya sahaaya chaahie chahiye chahie bekagide can you sarkari sarkaari government govt ayushman free public card".split(" "),
 );
 
 function cleanPlace(p: string): string | undefined {
@@ -218,6 +222,8 @@ function commandOf(t: string): { command?: Command; optionIndex?: number } {
   if (has(t, /\b(direction|directions|route|map|navigate|how to go|rasta|raasta|rasta dikhao|daari|location)\b/)) return { command: "DIRECTIONS" };
   if (has(t, /\b(bigger|wider|more hospitals|further|farther|far away|expand|all hospitals|zyada|aur door|doora|whole city|bare ilake|bade ilake|bada ilaka|dodda|doddadu)\b/)) return { command: "WIDER" };
   if (has(t, /\b(share|whatsapp|send it|send this|forward|bhejo|kalisi)\b/)) return { command: "SHARE" };
+  // Only "show the card" style phrases: "I have an Ayushman card" must NOT trigger this.
+  if (has(t, /\b(handover|hand over|(show|open|display) (the |my )?card|show the doctor|show reception|reception ko dikhao|card dikhao|card thorisi)\b/)) return { command: "CARD" };
   if (has(t, /\b(repeat|again|say that again|phir se|fir se|matte heli|matte|what did you say)\b/)) return { command: "REPEAT" };
   if (has(t, /^(yes|yeah|yep|yup|haan|han|ha|haudu|ok|okay|sure|please|go ahead|do it|correct|right|theek hai|thik hai|ji haan|sari)\b/)) return { command: "YES" };
   if (has(t, /^(no|nope|nahi|nahin|illa|beda|wrong|galat|not that)\b/)) return { command: "NO" };
@@ -296,6 +302,7 @@ export function understandRules(rawText: string, sttConfidence = 1, expect?: "ar
     placeNative,
     nearMe,
     ambulance: AMBULANCE.test(t),
+    govtOnly: GOVT.test(t),
     rejectedAreaId,
     condition,
     patientAge: infant ? 0 : ageMatch ? Number(ageMatch[1]) : undefined,

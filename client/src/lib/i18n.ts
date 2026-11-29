@@ -13,6 +13,18 @@ export const UI = {
     "ಬೆಡ್, ರಕ್ತ, ಆಕ್ಸಿಜನ್ ಅಥವಾ ಔಷಧಿ ಬೇಕೇ? ಏನು, ಎಲ್ಲಿ ಅಂತ ಹೇಳಿ. ಹತ್ತಿರದ ಎಲ್ಲ ಕಡೆ ಒಂದೇ ಸಲ ವಿಚಾರಿಸುತ್ತೇವೆ.",
   ),
   prototype: t("Bengaluru prototype", "बेंगलुरु प्रोटोटाइप", "ಬೆಂಗಳೂರು ಪ್ರೊಟೊಟೈಪ್"),
+  watchOn: t("👀 Watching", "👀 नज़र रख रहे हैं", "👀 ಗಮನಿಸುತ್ತಿದ್ದೇವೆ"),
+  watchStart: t("👀 Keep checking the “maybe” places for me", "👀 “शायद” वाली जगहों को दोबारा पूछते रहो", "👀 “ಬಹುಶಃ” ಸ್ಥಳಗಳನ್ನು ಕೇಳುತ್ತಿರಿ"),
+  stopWatching: t("Stop", "रोकें", "ನಿಲ್ಲಿಸಿ"),
+  shareLive: t("📡 Share live with family", "📡 परिवार के साथ लाइव शेयर करें", "📡 ಕುಟುಂಬದೊಂದಿಗೆ ಲೈವ್ ಹಂಚಿ"),
+  shareLiveShort: t("📡 Share live", "📡 लाइव शेयर", "📡 ಲೈವ್ ಹಂಚಿ"),
+  liveLinkHelp: t(
+    "Anyone with this link can watch these calls happen live and see the results (read-only).",
+    "इस लिंक से कोई भी ये कॉल लाइव देख सकता है और नतीजे देख सकता है (सिर्फ़ देखने के लिए)।",
+    "ಈ ಲಿಂಕ್ ಇರುವವರು ಕರೆಗಳನ್ನು ಲೈವ್ ಆಗಿ ನೋಡಬಹುದು ಮತ್ತು ಫಲಿತಾಂಶ ನೋಡಬಹುದು (ಓದಲು ಮಾತ್ರ).",
+  ),
+  govtChip: t("🏛 Government / Ayushman only", "🏛 सिर्फ़ सरकारी / आयुष्मान", "🏛 ಸರ್ಕಾರಿ / ಆಯುಷ್ಮಾನ್ ಮಾತ್ರ"),
+  govtToggle: t("🏛 Government hospitals only (free / Ayushman)", "🏛 सिर्फ़ सरकारी अस्पताल (मुफ़्त / आयुष्मान)", "🏛 ಸರ್ಕಾರಿ ಆಸ್ಪತ್ರೆ ಮಾತ್ರ (ಉಚಿತ / ಆಯುಷ್ಮಾನ್)"),
   langLabel: t("Language", "भाषा", "ಭಾಷೆ"),
   langHelp: t(
     "Sets the language you speak in, the screen, and the app's voice. Call transcripts stay in whatever language each front desk used.",
@@ -185,6 +197,11 @@ const NOTES: [RegExp, (m: RegExpMatchArray) => Record<Lang, string>][] = [
   [/^Has a substitute brand$/, () => ({ en: "Has a substitute brand", hi: "दूसरे ब्रांड की दवा है", kn: "ಬದಲಿ ಬ್ರ್ಯಾಂಡ್ ಇದೆ" })],
   [/^Has a different strength$/, () => ({ en: "Has a different strength", hi: "दूसरी स्ट्रेंथ की दवा है", kn: "ಬೇರೆ ಪ್ರಮಾಣದ ಔಷಧಿ ಇದೆ" })],
   [/^Has something similar/, () => ({ en: "Has something similar, not exactly this", hi: "कुछ मिलता-जुलता है, बिल्कुल यही नहीं", kn: "ಹೋಲುವಂಥದ್ದು ಇದೆ, ಇದೇ ಅಲ್ಲ" })],
+  [/^Said full (just now|(\d+) min ago) to another search/, (m) => ({
+    en: m[0] + ". Not called again.",
+    hi: `${m[2] ? `${m[2]} मिनट पहले` : "अभी"} किसी और खोज में फुल बताया था। दोबारा कॉल नहीं किया।`,
+    kn: `${m[2] ? `${m[2]} ನಿಮಿಷದ ಹಿಂದೆ` : "ಈಗಷ್ಟೇ"} ಇನ್ನೊಂದು ಹುಡುಕಾಟಕ್ಕೆ ಭರ್ತಿ ಎಂದಿತ್ತು. ಮತ್ತೆ ಕರೆ ಮಾಡಲಿಲ್ಲ.`,
+  })],
   [/^Call failed/, () => ({ en: "Call failed for a technical reason. Call them directly.", hi: "तकनीकी कारण से कॉल नहीं हुई। सीधे कॉल करें।", kn: "ತಾಂತ್ರಿಕ ಕಾರಣದಿಂದ ಕರೆ ವಿಫಲವಾಯಿತು. ನೇರವಾಗಿ ಕರೆ ಮಾಡಿ." })],
   [/^Call went on too long/, () => ({ en: "No clear answer. Call them directly.", hi: "साफ़ जवाब नहीं मिला। सीधे कॉल करें।", kn: "ಸ್ಪಷ್ಟ ಉತ್ತರ ಸಿಗಲಿಲ್ಲ. ನೇರವಾಗಿ ಕರೆ ಮಾಡಿ." })],
 ];
@@ -214,6 +231,22 @@ const CONDITIONS: Record<string, Record<Lang, string>> = {
   "pregnant patient": { en: "pregnant patient", hi: "गर्भवती मरीज़", kn: "ಗರ್ಭಿಣಿ ರೋಗಿ" },
 };
 export const conditionText = (c: string, lang: Lang) => CONDITIONS[c]?.[lang] ?? c;
+
+/** "Heard recently" badge text from the shared availability memory. */
+export function recentText(r: { status: string; minutesAgo: number; source: "call" | "desk" }, lang: Lang): string {
+  const ago = r.minutesAgo === 0 ? { en: "just now", hi: "अभी", kn: "ಈಗಷ್ಟೇ" }[lang] : { en: `${r.minutesAgo} min ago`, hi: `${r.minutesAgo} मिनट पहले`, kn: `${r.minutesAgo} ನಿಮಿಷದ ಹಿಂದೆ` }[lang];
+  const status = STATUS_LABEL[r.status as keyof typeof STATUS_LABEL][lang];
+  return r.source === "desk"
+    ? { en: `🏥 Desk update ${ago}: ${status}`, hi: `🏥 डेस्क अपडेट ${ago}: ${status}`, kn: `🏥 ಡೆಸ್ಕ್ ಅಪ್‌ಡೇಟ್ ${ago}: ${status}` }[lang]
+    : { en: `🕘 Another search heard “${status}” ${ago}`, hi: `🕘 ${ago} किसी और खोज में: “${status}”`, kn: `🕘 ${ago} ಇನ್ನೊಂದು ಹುಡುಕಾಟದಲ್ಲಿ: “${status}”` }[lang];
+}
+
+export const watchLine = (lang: Lang, n: number, secs: number, round: number) =>
+  ({
+    en: `${n} place${n === 1 ? "" : "s"} · next check in ${secs}s · round ${round + 1} of 5`,
+    hi: `${n} जगहें · अगली जाँच ${secs} सेकंड में · ${round + 1}/5`,
+    kn: `${n} ಸ್ಥಳಗಳು · ಮುಂದಿನ ಪರಿಶೀಲನೆ ${secs} ಸೆಕೆಂಡಿನಲ್ಲಿ · ${round + 1}/5`,
+  })[lang];
 
 export const SETTINGS = {
   testTitle: t("Test Mode", "टेस्ट मोड", "ಟೆಸ್ಟ್ ಮೋಡ್"),

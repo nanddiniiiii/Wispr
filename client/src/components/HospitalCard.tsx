@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { CallState, Lang } from "@swarm/shared";
-import { STATUS_LABEL, UI, fmt, noteText } from "../lib/i18n";
+import { STATUS_LABEL, UI, fmt, noteText, recentText } from "../lib/i18n";
 import { STATUS_UI, isLive } from "../lib/status";
 
 interface Props {
@@ -47,6 +47,11 @@ export function HospitalCard({ call, listening, onListen, rank, lang }: Props) {
         </span>
       </header>
 
+      {call.recent && (
+        <p className="mt-1 rounded-md bg-brand-soft px-2 py-1 text-[11px] font-medium text-brand" title="Shared availability memory: answers from the last 30 minutes">
+          {recentText(call.recent, lang)}
+        </p>
+      )}
       <div ref={scroller} className="mt-2 h-24 space-y-1 overflow-y-auto rounded-lg bg-paper p-2 text-xs leading-snug" aria-live="polite">
         {lines.length === 0 && <p className="text-ink-soft">{call.status === "QUEUED" ? UI.waiting[lang] : UI.dialling[lang]}</p>}
         {lines.map((l, i) => (

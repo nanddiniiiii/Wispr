@@ -93,6 +93,13 @@ const UNDERSTAND: U[] = [
   ["I need paracetamol near Indiranagar", (u) => u.need === "MEDICINE" && u.needDetail === "paracetamol", "paracetamol"],
   ["amlodipine", (u) => u.need === "MEDICINE" && u.needDetail === "amlodipine", "medicine name when asked", "medicine"],
   ["विल्सन गार्डन के पास ICU बेड चाहिए", (u) => u.placeNative === "विल्सन गार्डन", "native place kept"],
+  // Government / Ayushman filter and the handover card
+  ["sarkari hospital mein ICU bed chahiye near Jayanagar", (u) => u.govtOnly && u.need === "ICU" && u.placeText === "Jayanagar", "sarkari -> govt only"],
+  ["I have an Ayushman card, need ICU near Malleshwaram", (u) => u.govtOnly && u.placeText === "Malleshwaram", "Ayushman -> govt only"],
+  ["सरकारी अस्पताल में ICU बेड", (u) => u.govtOnly && u.need === "ICU" && !u.placeText, "Hindi sarkari, no fake place"],
+  ["need ICU near Hebbal", (u) => !u.govtOnly, "no govt filter by default"],
+  ["show the card", (u) => u.command === "CARD", "handover card command"],
+  ["start directions", (u) => u.command === "DIRECTIONS", "directions command"],
   // Native script, as Chrome's hi-IN / kn-IN recognisers return it
   ["मुझे व्हाइटफील्ड के पास वेंटिलेटर वाला आईसीयू बेड चाहिए, पापा को हार्ट अटैक आया है", (u) => u.areaId === "whitefield" && u.need === "ICU_VENTILATOR" && u.condition === "heart patient" && u.lang === "hi", "Hindi script"],
   ["ನನಗೆ ಜಯನಗರ ಹತ್ತಿರ ಐಸಿಯು ಬೆಡ್ ಬೇಕು, ಅಪ್ಪನಿಗೆ ಸ್ಟ್ರೋಕ್ ಆಗಿದೆ", (u) => u.areaId === "jayanagar" && u.need === "ICU" && u.condition === "stroke patient" && u.lang === "kn", "Kannada script"],

@@ -4,7 +4,7 @@
  *  - OSRM: real road distance, drive time and route shape.
  * Nominatim asks for at most 1 request per second and a clear User-Agent, so calls are queued and cached.
  */
-import type { Origin } from "@swarm/shared";
+import type { Origin, RouteStep } from "@swarm/shared";
 
 const UA = "SwarmCaller/1.0 (voice hackathon prototype)";
 const NOMINATIM = "https://nominatim.openstreetmap.org";
@@ -175,14 +175,27 @@ export async function roadTable(from: { lat: number; lng: number }, to: { lat: n
 }
 
 /** Road route shape for the map: [lat, lng] points. */
-export async function roadRoute(from: { lat: number; lng: number }, to: { lat: number; lng: number }): Promise<[number, number][] | null> {
+export async function roadRoute(from: { lat: number; lng: number }, to: { lat: number; lng: number }): Promise<{ points: [number, number][]; steps: RouteStep[] } | null> {
   const coords = `${from.lng.toFixed(5)},${from.lat.toFixed(5)};${to.lng.toFixed(5)},${to.lat.toFixed(5)}`;
+  type OsrmStep = { distance: number; name: string; maneuver: { type: string; modifier?: string; location: [number, number]; exit?: number } };
   return cached(`route:${coords}`, async () => {
-    const d = await getJson<{ code: string; routes: { geometry: { coordinates: [number, number][] } }[] }>(
-      `${OSRM}/route/v1/driving/${coords}?overview=full&geometries=geojson`,
+    const d = await getJson<{ code: string; routes: { geometry: { coordinates: [number, number][] }; legs: { steps: OsrmStep[] }[] }[] }>(
+      `${OSRM}/route/v1/driving/${coords}?overview=full&geometries=geojson&steps=true`,
       10000,
     );
     if (d.code !== "Ok" || !d.routes[0]) return null;
-    return d.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng] as [number, number]);
+    const r = d.routes[0];
+    const steps: RouteStep[] = (r.legs[0]?.steps ?? [])
+      // tiny "keep going on the renamed road" steps aren't worth announcing
+      .filter((s, i, all) => !(s.maneuver.type === "new name" && s.distance < 60 && i < all.length - 1))
+      .map((s) => ({
+        type: s.maneuver.type,
+        modifier: s.maneuver.modifier,
+        name: s.name ?? "",
+        distance: Math.round(s.distance),
+        at: [s.maneuver.location[1], s.maneuver.location[0]],
+        exit: s.maneuver.exit,
+      }));
+    return { points: r.geometry.coordinates.map(([lng, lat]) => [lat, lng] as [number, number]), steps };
   }).catch(() => null);
 }

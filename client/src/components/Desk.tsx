@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
-import type { ClientToServer, Lang, ServerToClient } from "@swarm/shared";
+import type { ClientToServer, Lang, NeedKind, ServerToClient } from "@swarm/shared";
 import { listenOnce, stopListening, sttSupported } from "../voice/stt";
 import { cancelSpeech, speak } from "../voice/tts";
 import { MicButton } from "./MicButton";
@@ -31,6 +31,14 @@ const T = {
   enterCode: { en: "Enter the pairing code shown on the caller's screen", hi: "कॉलर की स्क्रीन पर दिखा पेयरिंग कोड डालें", kn: "ಕಾಲರ್ ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿರುವ ಪೇರಿಂಗ್ ಕೋಡ್ ನಮೂದಿಸಿ" },
   join: { en: "Join", hi: "जुड़ें", kn: "ಸೇರಿ" },
   paired: { en: "Paired with code", hi: "इस कोड से जुड़ा:", kn: "ಈ ಕೋಡ್‌ನೊಂದಿಗೆ ಜೋಡಿಸಲಾಗಿದೆ:" },
+  updateTitle: { en: "Post an availability update", hi: "उपलब्धता अपडेट करें", kn: "ಲಭ್ಯತೆ ಅಪ್‌ಡೇಟ್ ಮಾಡಿ" },
+  updateHint: {
+    en: "Say it, e.g. “Two ICU beds free now” or “Oxygen is finished”. The next family's search sees it without calling.",
+    hi: "बोलिए, जैसे “अभी दो ICU बेड खाली हैं” या “ऑक्सीजन ख़त्म है”। अगली खोज में बिना कॉल किए दिखेगा।",
+    kn: "ಹೇಳಿ, ಉದಾ “ಈಗ ಎರಡು ICU ಬೆಡ್ ಖಾಲಿ ಇದೆ” ಅಥವಾ “ಆಕ್ಸಿಜನ್ ಮುಗಿದಿದೆ”. ಮುಂದಿನ ಹುಡುಕಾಟದಲ್ಲಿ ಕರೆ ಇಲ್ಲದೆ ಕಾಣುತ್ತದೆ.",
+  },
+  updated: { en: "Update saved:", hi: "अपडेट सेव हुआ:", kn: "ಅಪ್‌ಡೇಟ್ ಉಳಿಸಲಾಗಿದೆ:" },
+  notUnderstood: { en: "Couldn't tell if it's available. Try “2 beds free” or “full”.", hi: "समझ नहीं आया। “2 बेड खाली” या “फुल” बोलिए।", kn: "ಅರ್ಥವಾಗಲಿಲ್ಲ. “2 ಬೆಡ್ ಖಾಲಿ” ಅಥವಾ “ಭರ್ತಿ” ಎನ್ನಿ." },
 };
 
 const codeFromPath = () => {
@@ -46,7 +54,9 @@ export function Desk() {
   const [code, setCode] = useState(codeFromPath);
   const [codeInput, setCodeInput] = useState("");
   const [phase, setPhase] = useState<Phase>("waiting");
-  const [call, setCall] = useState<{ swarmId: string; placeId: string; placeName: string; needText: string }>();
+  const [call, setCall] = useState<{ swarmId: string; placeId: string; placeName: string; needText: string; need: NeedKind }>();
+  const [updateMsg, setUpdateMsg] = useState("");
+  const [updateMic, setUpdateMic] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const [micOn, setMicOn] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -102,6 +112,7 @@ export function Desk() {
       setSpeaking(false);
       void listenReply();
     });
+    s.on("desk:updated", ({ status }) => setUpdateMsg(status ?? "?"));
     s.on("desk:hangup", () => {
       ringAudio.current?.stop();
       stopListening();
@@ -174,6 +185,52 @@ export function Desk() {
             {T.paired[lang]} <b className="font-mono tracking-widest text-ink">{code}</b>
           </p>
           <p className="mt-1 max-w-xs text-sm text-ink-soft">{T.waitingSub[lang]}</p>
+          {call && (
+            <div className="mt-6 w-full rounded-xl border border-line bg-card p-4 text-left">
+              <p className="text-sm font-bold">
+                {T.updateTitle[lang]}: {call.placeName}
+              </p>
+              <p className="mt-1 text-xs text-ink-soft">{T.updateHint[lang]}</p>
+              <div className="mt-3 flex items-center gap-3">
+                <MicButton
+                  lang={lang}
+                  size="md"
+                  compact
+                  micOn={updateMic}
+                  speaking={false}
+                  onTap={async () => {
+                    if (updateMic) {
+                      stopListening();
+                      return setUpdateMic(false);
+                    }
+                    setUpdateMic(true);
+                    setUpdateMsg("");
+                    try {
+                      const r = await listenOnce({ lang, silenceMs: 10_000 });
+                      if (r) sock.current?.emit("desk:update", { placeId: call.placeId, need: call.need, text: r.text });
+                    } catch {
+                      /* mic blocked: the typed box below still works */
+                    }
+                    setUpdateMic(false);
+                  }}
+                />
+                <form
+                  className="flex min-w-0 flex-1 gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const v = (e.currentTarget.elements.namedItem("u") as HTMLInputElement).value.trim();
+                    if (v) sock.current?.emit("desk:update", { placeId: call.placeId, need: call.need, text: v });
+                  }}
+                >
+                  <input name="u" placeholder="2 ICU beds free" className="min-w-0 flex-1 rounded-lg border border-line bg-paper px-2 py-1.5 text-sm" />
+                  <button className="rounded-lg bg-brand px-3 text-sm font-semibold text-white">{T.send[lang]}</button>
+                </form>
+              </div>
+              {updateMsg && (
+                <p className={`mt-2 text-xs font-semibold ${updateMsg === "?" ? "text-maybe" : "text-ok"}`}>{updateMsg === "?" ? T.notUnderstood[lang] : `✓ ${T.updated[lang]} ${updateMsg}`}</p>
+              )}
+            </div>
+          )}
         </div>
       )}
 
