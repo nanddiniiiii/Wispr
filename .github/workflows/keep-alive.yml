@@ -1,0 +1,21 @@
+# Keeps the free Render server awake so judges never wait 30-60 s for a cold start.
+# GitHub runs this every ~10 minutes; it just asks the live app if it's healthy.
+name: keep-alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping the live app
+        run: |
+          for i in 1 2 3; do
+            if curl -fsS --max-time 60 https://swarm-caller.onrender.com/api/health; then exit 0; fi
+            sleep 10
+          done
+          echo "Live app did not answer (it may be waking up)"; exit 0
