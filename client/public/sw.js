@@ -1,6 +1,6 @@
 // Service worker: makes Swarm Caller installable and opens instantly.
 // The app shell is cached; API calls, live call events and map tiles always go to the network.
-const CACHE = "swarm-caller-v1";
+const CACHE = "swarm-caller-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/favicon.svg"];
 
 self.addEventListener("install", (e) => {
