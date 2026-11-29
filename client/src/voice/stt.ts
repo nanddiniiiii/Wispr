@@ -1,6 +1,6 @@
 import type { Lang } from "@swarm/shared";
 import { getConfig } from "../lib/config";
-import { getMic, micLevel, micTrack } from "./mic";
+import { getMic, micLevel, micTrack, releaseMic } from "./mic";
 
 // Speech-to-text.
 //  - Sarvam AI (when the server has a key): the utterance is recorded from the cleaned-up mic stream
@@ -122,6 +122,8 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
       } catch {
         /* ignore */
       }
+      // One utterance per listen: switch the mic off so it never stays open in the background.
+      releaseMic();
       err ? reject(err) : resolve(v);
     };
     const abort = () => done(null);

@@ -81,6 +81,7 @@ export function Caller() {
         {/* ---------- Conversation ---------- */}
         <section aria-label="Conversation" className="flex flex-col gap-4">
           <div className="rounded-2xl border border-rule bg-paper p-5">
+            <p className="reg-label"><b>01</b> {UI.regRequest[L]}</p>
             <div className="min-h-[7.5rem]" aria-live="polite">
               {s.demo && <p className="mb-2 inline-flex rounded-md bg-orange/20 px-2 py-0.5 text-xs font-semibold text-orange-ink">{UI.demoBadge[L]}</p>}
               <p className="text-[1.375rem] font-semibold leading-[1.3] tracking-[-0.01em] sm:text-[1.5rem]">
@@ -120,7 +121,7 @@ export function Caller() {
               </p>
             )}
 
-            <div className="mt-5 flex justify-center">
+            <div className="mt-5">
               <MicButton lang={L} micOn={s.micOn} speaking={s.speaking} onTap={c.micTap} disabled={s.error === "unsupported"} />
             </div>
 
@@ -128,7 +129,7 @@ export function Caller() {
               {s.phase === "idle" && (
                 <div className="space-y-2.5">
                   <button onClick={() => void c.runDemo()} className="btn btn-ink w-full justify-start !px-4 !py-3">
-                    <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange text-[#1f2b4d]">
+                    <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange text-[#1b1a16]">
                       <Play className="h-4 w-4" fill="currentColor" />
                     </span>
                     <span className="text-left">
@@ -144,11 +145,11 @@ export function Caller() {
                     <Toggle on={Boolean(s.draft.govtOnly)} onClick={c.toggleGovt} title={UI.govtToggle[L]} desc={UI.govtToggleSub[L]} />
                   </div>
                   <p className="pt-2 text-sm font-medium text-ink-3">{UI.orSay[L]}</p>
-                  <ul className="space-y-1.5">
+                  <ul className="examples">
                     {EXAMPLES[L].map((e) => (
                       <li key={e}>
-                        <button onClick={() => c.submitText(e)} className="w-full rounded-lg border border-rule px-3 py-2.5 text-left text-sm leading-snug transition-colors hover:border-ink">
-                          “{e}”
+                        <button onClick={() => c.submitText(e)}>
+                          <span>{e}</span>
                         </button>
                       </li>
                     ))}
@@ -456,11 +457,11 @@ function Header({ lang, onLang }: { lang: Lang; onLang: (l: Lang) => void }) {
 function Mark() {
   return (
     <svg viewBox="0 0 32 32" className="h-8 w-8 shrink-0" aria-hidden>
-      <rect width="32" height="32" rx="8" fill="#1f2b4d" />
+      <rect width="32" height="32" rx="8" fill="#1b1a16" />
       <rect x="6" y="9" width="12" height="3" rx="1.5" fill="#ffffff" />
       <rect x="6" y="15" width="9" height="3" rx="1.5" fill="#ffffff" opacity="0.7" />
       <rect x="6" y="21" width="11" height="3" rx="1.5" fill="#ffffff" opacity="0.45" />
-      <rect x="21" y="8" width="6" height="5" rx="1.5" fill="#f7941d" />
+      <rect x="21" y="8" width="6" height="5" rx="1.5" fill="#c2410c" />
     </svg>
   );
 }
@@ -575,7 +576,7 @@ function SharePanel({ lang, url, onClose }: { lang: Lang; url: string; onClose: 
   const [qr, setQr] = useState<string>();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
-    QRCode.toDataURL(url, { margin: 1, width: 200, color: { dark: "#1f2b4d", light: "#ffffff" } }).then(setQr, () => setQr(undefined));
+    QRCode.toDataURL(url, { margin: 1, width: 200, color: { dark: "#1b1a16", light: "#ffffff" } }).then(setQr, () => setQr(undefined));
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
@@ -614,7 +615,7 @@ function DeskPairing({ lang, code, count }: { lang: Lang; code: string; count: n
   const url = `${window.location.origin}/desk/${code}`;
   const [qr, setQr] = useState<string>();
   useEffect(() => {
-    QRCode.toDataURL(url, { margin: 1, width: 160, color: { dark: "#1f2b4d", light: "#ffffff" } }).then(setQr, () => setQr(undefined));
+    QRCode.toDataURL(url, { margin: 1, width: 160, color: { dark: "#1b1a16", light: "#ffffff" } }).then(setQr, () => setQr(undefined));
   }, [url]);
   return (
     <div className="mt-2 rounded-lg border border-rule p-2.5 text-sm">

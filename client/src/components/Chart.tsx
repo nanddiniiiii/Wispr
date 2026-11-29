@@ -84,6 +84,7 @@ export function Chart(p: Props) {
     <section ref={scope} aria-labelledby="chart-title" className="min-w-0 rounded-2xl border border-rule bg-paper">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-rule px-4 pb-3 pt-4 sm:px-5">
         <div className="min-w-0">
+          <p className="reg-label !mb-1"><b>02</b> {UI.regCalls[L]}</p>
           <h2 id="chart-title" className="text-lg font-semibold tracking-[-0.01em]">
             {title}
           </h2>

@@ -287,6 +287,10 @@ export class Controller {
   private async listen(ctx: Ctx, silenceMs = 8000): Promise<void> {
     const t = this.token;
     if (this.noMic()) return this.noMicFallback(ctx, silenceMs, t);
+    // Never open the mic while the app is still talking: it would hear itself and "interrupt".
+    while (isSpeaking()) await sleep(150);
+    await sleep(250);
+    if (t !== this.token) return;
     this.set({ micOn: true, interim: "" });
     try {
       const r = await listenOnce({ lang: this.state.chipLang, silenceMs, onInterim: (text) => this.set({ interim: text }) });
@@ -528,10 +532,16 @@ export class Controller {
   private async onSilence(ctx: Ctx): Promise<void> {
     if (ctx === "confirm") return this.startSwarm(); // nobody objected within 3 seconds
     if (ctx === "swarm") return; // quiet during calls is fine
+    // After the answer, silence just means the user is reading: stop listening and wait for a tap.
+    if (ctx === "command" || ctx === "yesno") {
+      this.silenceCount = 0;
+      this.set({ tapHint: true });
+      return;
+    }
     this.silenceCount++;
-    const prompt = ctx === "area" ? SAY.whichArea : ctx === "need" ? SAY.whatNeed : ctx === "medicine" ? SAY.whichMedicine : ctx === "command" ? SAY.nextPrompt : ctx === "yesno" ? null : SAY.hint;
+    const prompt = ctx === "area" ? SAY.whichArea : ctx === "need" ? SAY.whatNeed : ctx === "medicine" ? SAY.whichMedicine : SAY.hint;
     if (this.silenceCount === 1) {
-      await this.say(join(SAY.repeatSlow, prompt ?? this.lastPhrase ?? SAY.hint), { slow: true });
+      await this.say(join(SAY.repeatSlow, prompt), { slow: true });
       return this.listen(ctx);
     }
     this.silenceCount = 0;
@@ -713,20 +723,8 @@ export class Controller {
       demo: this.state.demo,
       govtOnly: d.govtOnly,
     });
-    void this.swarmListenLoop();
-  }
-
-  /** While calls run, keep listening for "stop" (pausing while the app speaks). */
-  private async swarmListenLoop() {
-    const t = this.token;
-    await sleep(1200);
-    while (this.state.phase === "swarming" && t === this.token && !this.noMic()) {
-      if (isSpeaking() || this.state.listeningInId) {
-        await sleep(400);
-        continue;
-      }
-      await this.listen("swarm", 10_000);
-    }
+    // The mic stays OFF while the calls run (an open mic hears the dial tones and the app's own voice).
+    // To stop or change something, the user taps the mic, or the Stop button.
   }
 
   private async stopSwarm(ctx: Ctx): Promise<void> {

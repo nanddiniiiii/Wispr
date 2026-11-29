@@ -62,7 +62,7 @@ export function Handover({ info, lang, onClose }: { info: HandoverInfo; lang: La
     .join("\n");
 
   useEffect(() => {
-    QRCode.toDataURL(qrText, { margin: 1, width: 240, errorCorrectionLevel: "M", color: { dark: "#1f2b4d", light: "#ffffff" } }).then(setQr, () => setQr(undefined));
+    QRCode.toDataURL(qrText, { margin: 1, width: 240, errorCorrectionLevel: "M", color: { dark: "#1b1a16", light: "#ffffff" } }).then(setQr, () => setQr(undefined));
   }, [qrText]);
 
   useEffect(() => {
@@ -72,12 +72,12 @@ export function Handover({ info, lang, onClose }: { info: HandoverInfo; lang: La
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-[2100] flex items-center justify-center bg-[#1f2b4d]/60 p-3" onClick={onClose}>
+    <div className="fixed inset-0 z-[2100] flex items-center justify-center bg-[#1b1a16]/60 p-3" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label={H.title[lang]}
-        className="t-panel-slide max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-[#1f2b4d] bg-white text-[#1f2b4d] shadow-[0_24px_48px_-20px_rgba(31,43,77,0.6)]"
+        className="t-panel-slide max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-[#1b1a16] bg-white text-[#1b1a16] shadow-[0_24px_48px_-20px_rgba(31,43,77,0.6)]"
         data-open="true"
         onClick={(e) => e.stopPropagation()}
       >

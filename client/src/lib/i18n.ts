@@ -6,6 +6,8 @@ type T = Record<Lang, string>;
 const t = (en: string, hi: string, kn: string): T => ({ en, hi, kn });
 
 export const UI = {
+  regRequest: t("Request", "अनुरोध", "ವಿನಂತಿ"),
+  regCalls: t("Calls", "कॉल", "ಕರೆಗಳು"),
   darkMode: t("Dark mode", "डार्क मोड", "ಡಾರ್ಕ್ ಮೋಡ್"),
   darkModeSub: t("Easier on the eyes at night. Remembered on this device.", "रात में आँखों के लिए आसान। इस डिवाइस पर याद रहता है।", "ರಾತ್ರಿ ಕಣ್ಣಿಗೆ ಹಿತ. ಈ ಸಾಧನದಲ್ಲಿ ನೆನಪಿರುತ್ತದೆ."),
   langLabel: t("Language", "भाषा", "ಭಾಷೆ"),

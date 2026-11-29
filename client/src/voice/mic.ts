@@ -49,6 +49,16 @@ export function micLevel(): number {
   return Math.sqrt(sum / buf.length);
 }
 
+/** Turn the microphone fully off (the browser's mic indicator goes away). */
+export function releaseMic() {
+  stream?.getTracks().forEach((t) => t.stop());
+  stream = null;
+  analyser = null;
+  buf = null;
+  ctx?.close().catch(() => {});
+  ctx = null;
+}
+
 export function micTrack(): MediaStreamTrack | undefined {
   return stream?.getAudioTracks()[0];
 }

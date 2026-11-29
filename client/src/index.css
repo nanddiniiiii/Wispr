@@ -313,8 +313,8 @@ a {
 .speak-bar {
   width: 5px;
   height: 26px;
-  border-radius: 3px;
-  background: #1f2b4d;
+  border-radius: 1px;
+  background: currentColor;
   animation: bar 0.9s ease-in-out infinite;
   transform-origin: center;
 }
@@ -660,3 +660,144 @@ a {
 @media (prefers-reduced-motion: reduce) {
   .mic-ring, .speak-bar, .you-dot::before, .call-line-active, .ringing, .print-dot { animation: none !important; }
 }
+
+/* =====================================================================
+   Register theme: the app as an emergency call register, not a chat app.
+   Warm register paper, black ink, one signal colour, square edges, ruled
+   lines, stamped statuses. Overrides the soft card look above.
+   ===================================================================== */
+@theme {
+  --color-paper: #f6f2e9;
+  --color-sheet: #ece6d9;
+  --color-ink: #1b1a16;
+  --color-ink-2: #45423a;
+  --color-ink-3: #6b665a;
+  --color-rule: #d6cdb9;
+  --color-rule-2: #b3a991;
+  --color-orange: #c2410c;
+  --color-orange-deep: #9a3412;
+  --color-orange-ink: #9a3412;
+  --color-live: #e6dfcf;
+  --color-ok: #14532d;
+  --color-ok-cell: #dcebd9;
+  --color-ok-solid: #15803d;
+  --color-maybe: #713f12;
+  --color-maybe-cell: #f3e5c3;
+  --color-maybe-solid: #a16207;
+  --color-full: #4b4840;
+  --color-full-cell: #e4ded0;
+  --color-full-solid: #8a8372;
+  --color-bad: #991b1b;
+  --color-bad-cell: #f5dcd6;
+  --color-bad-solid: #b91c1c;
+}
+:root[data-theme="dark"] {
+  --color-paper: #161512;
+  --color-sheet: #1f1d19;
+  --color-ink: #efe9dc;
+  --color-ink-2: #cbc4b4;
+  --color-ink-3: #9d968a;
+  --color-rule: #36322b;
+  --color-rule-2: #4d473d;
+  --color-orange: #f26a1b;
+  --color-orange-deep: #ff8a3d;
+  --color-orange-ink: #ff9b57;
+  --color-live: #2a2721;
+  --color-ok: #9be0b0;
+  --color-ok-cell: #17301f;
+  --color-maybe: #f2cf7e;
+  --color-maybe-cell: #3a2f12;
+  --color-full: #c9c2b3;
+  --color-full-cell: #2a2721;
+  --color-bad: #ffa1a1;
+  --color-bad-cell: #3d1a18;
+}
+:root {
+  --tabs-text-active: #ffffff;
+}
+
+/* Square edges and hairlines everywhere; no floating shadows or frosted glass. */
+.rounded-2xl, .rounded-xl, .rounded-lg, .rounded-md, .rounded,
+[class*="rounded-[10px]"] { border-radius: 2px !important; }
+[class*="shadow-"] { box-shadow: none !important; }
+[class*="backdrop-blur"] { backdrop-filter: none !important; }
+header.sticky, .fixed.bottom-0.border-t { background: var(--color-paper) !important; }
+:focus-visible { border-radius: 2px; outline-width: 2px; }
+
+/* Buttons: flat, firm, no hover lift. */
+.btn { border-radius: 2px; border-width: 1px; font-weight: 600; letter-spacing: 0.005em; }
+.btn:hover:not(:disabled) { transform: none; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn-ink:hover:not(:disabled) { box-shadow: none; background: var(--color-ink-2); }
+.btn-orange { color: #fff; }
+.btn-line { background: transparent; border-color: var(--color-ink-3); }
+.btn-line:hover:not(:disabled) { background: var(--color-sheet); border-color: var(--color-ink); }
+.btn-stop { background: transparent; border-color: var(--color-bad); }
+.btn-sm { border-radius: 2px; }
+
+/* Statuses read like a rubber stamp on the register. */
+.status {
+  background: transparent !important;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  letter-spacing: 0.1em;
+  font-size: 0.72rem;
+}
+.status-LIVE { color: var(--color-orange-ink); }
+.status-NONE { border-style: dashed; }
+
+/* Tabs and toggles: square. */
+.t-tabs, .t-tab, .t-tabs-pill { border-radius: 2px !important; }
+.t-toggle { border-radius: 2px !important; }
+.t-toggle-thumb { border-radius: 1px !important; }
+
+/* Form-style section labels: "01  Request". */
+.reg-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin: 0 0 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-ink-3);
+}
+.reg-label b { color: var(--color-orange-ink); font-weight: 800; }
+.reg-label::after { content: ""; flex: 1; border-bottom: 1px solid var(--color-rule); transform: translateY(-0.25em); }
+
+/* Push-to-talk key: a square key, not a glowing orb. */
+.ptt {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+  border: 2px solid var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-paper);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.ptt:hover:not(:disabled) { background: var(--color-ink-2); }
+.ptt[aria-pressed="true"] { background: var(--color-orange); border-color: var(--color-orange); color: #fff; }
+.ptt:disabled { opacity: 0.45; }
+.rec-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: print-head 1s ease-in-out infinite; }
+
+/* Example requests: a ruled list, like lines on a form. */
+.examples { border-top: 1px solid var(--color-rule); }
+.examples button {
+  display: grid;
+  grid-template-columns: 1.4rem 1fr;
+  width: 100%;
+  padding: 0.6rem 0.1rem;
+  border-bottom: 1px solid var(--color-rule);
+  text-align: left;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  color: var(--color-ink);
+  background: transparent;
+  cursor: pointer;
+}
+.examples button::before { content: "→"; font-family: var(--font-mono); color: var(--color-orange-ink); }
+.examples button:hover { background: var(--color-sheet); }

@@ -62,7 +62,7 @@ export function SwarmMap({ origin, calls, order, summary, wide, highlightId, rou
     if (origin && !wide) {
       // The circle the search covered: out to the farthest place called (straight-line).
       const far = Math.max(1, ...ids.map((id) => calls[id]).filter(Boolean).map((c) => L.latLng(origin.lat, origin.lng).distanceTo([c!.place.lat, c!.place.lng]) / 1000));
-      if (ids.length) L.circle([origin.lat, origin.lng], { radius: far * 1000 * 1.08, color: "#1f2b4d", weight: 1.2, opacity: 0.45, dashArray: "4 6", fill: true, fillOpacity: 0.03, interactive: false }).addTo(g);
+      if (ids.length) L.circle([origin.lat, origin.lng], { radius: far * 1000 * 1.08, color: "#1b1a16", weight: 1.2, opacity: 0.45, dashArray: "4 6", fill: true, fillOpacity: 0.03, interactive: false }).addTo(g);
     }
 
     ids.forEach((id, i) => {
@@ -96,12 +96,12 @@ export function SwarmMap({ origin, calls, order, summary, wide, highlightId, rou
     });
 
     if (route?.length) {
-      L.polyline(route, { color: "#f7941d", weight: 8, opacity: 0.35 }).addTo(g);
-      L.polyline(route, { color: "#1f2b4d", weight: 4, opacity: 0.95 }).addTo(g);
+      L.polyline(route, { color: "#c2410c", weight: 8, opacity: 0.35 }).addTo(g);
+      L.polyline(route, { color: "#1b1a16", weight: 4, opacity: 0.95 }).addTo(g);
     }
     if (guidePoint) {
-      L.circleMarker(guidePoint, { radius: 11, color: "#fff", weight: 3, fillColor: "#f7941d", fillOpacity: 1 }).addTo(g);
-      L.circleMarker(guidePoint, { radius: 20, color: "#f7941d", weight: 2, opacity: 0.6, fill: false, className: "call-line-active" }).addTo(g);
+      L.circleMarker(guidePoint, { radius: 11, color: "#fff", weight: 3, fillColor: "#c2410c", fillOpacity: 1 }).addTo(g);
+      L.circleMarker(guidePoint, { radius: 20, color: "#c2410c", weight: 2, opacity: 0.6, fill: false, className: "call-line-active" }).addTo(g);
     }
     if (origin) {
       L.marker([origin.lat, origin.lng], { icon: L.divIcon({ className: "", html: '<div class="you-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), zIndexOffset: 1000, keyboard: false })
