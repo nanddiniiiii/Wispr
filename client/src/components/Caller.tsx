@@ -90,7 +90,7 @@ export function Caller() {
       <main className={`mx-auto grid w-full max-w-[1440px] flex-1 gap-4 px-4 py-4 sm:px-6 items-start lg:grid-cols-[380px_minmax(0,1fr)] wide:grid-cols-[380px_minmax(0,1fr)_minmax(0,1.15fr)] ${s.phase !== "idle" ? "pb-28 lg:pb-6" : ""}`}>
         {/* ---------- Conversation ---------- */}
         <section aria-label="Conversation" className="flex flex-col gap-4 lg:row-span-2 wide:row-span-1">
-          <div className="rounded-2xl border border-rule bg-paper p-5">
+          <div className="rounded-2xl border border-rule bg-paper p-5 sm:p-6">
             <div className="min-h-[7.5rem]" aria-live="polite">
               {s.demo && <p className="mb-2 inline-flex rounded-md bg-orange/20 px-2 py-0.5 text-xs font-semibold text-orange-ink">{UI.demoBadge[L]}</p>}
               <p className="text-[1.375rem] font-semibold leading-[1.3] tracking-[-0.01em] sm:text-[1.5rem]">
@@ -130,14 +130,14 @@ export function Caller() {
               </p>
             )}
 
-            <div className="mt-5">
+            <div className="mt-6">
               <MicButton lang={L} micOn={s.micOn} speaking={s.speaking} onTap={c.micTap} disabled={s.error === "unsupported"} />
             </div>
 
             <div className="mt-5">
               {s.phase === "idle" && (
-                <div className="space-y-2.5">
-                  <button onClick={() => void c.runDemo()} className="btn btn-ink w-full justify-start !px-4 !py-3">
+                <div className="space-y-3">
+                  <button onClick={() => void c.runDemo()} className="btn btn-line w-full justify-start !px-4 !py-3">
                     <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange text-[#1b1a16]">
                       <Play className="h-4 w-4" fill="currentColor" />
                     </span>
@@ -287,7 +287,7 @@ export function Caller() {
               )}
             </div>
 
-            <div className="mt-5 border-t border-rule pt-4">
+            <div className="mt-6 border-t border-rule pt-4">
               {showType ? (
                 <form
                   onSubmit={(e) => {
@@ -322,12 +322,12 @@ export function Caller() {
         </section>
 
         {/* ---------- Map ---------- */}
-        <section id="swarm-map" aria-label={UI.map[L]} className="relative scroll-mt-20 h-[300px] overflow-hidden rounded-2xl border border-rule sm:h-[360px] lg:col-start-2 lg:row-start-1 wide:col-start-2 wide:row-start-1 wide:sticky wide:top-20 wide:h-[calc(100vh-7rem)] wide:min-h-[560px]">
+        <section id="swarm-map" aria-label={UI.map[L]} className={`relative isolate z-0 scroll-mt-20 ${s.order.length ? "" : "max-lg:hidden"} h-[300px] overflow-hidden rounded-2xl border border-rule sm:h-[360px] lg:col-start-2 lg:row-start-1 wide:col-start-2 wide:row-start-1 wide:sticky wide:top-20 wide:h-[calc(100vh-7rem)] wide:min-h-[560px]`}>
           <SwarmMap origin={origin} calls={s.calls} order={s.order} summary={s.summary} wide={s.wide} highlightId={s.route?.placeId} route={s.route?.points} guidePoint={s.guide && s.route?.placeId === s.guide.placeId ? s.route.steps[s.guide.index]?.at : undefined} label={UI.map[L]} onPick={onPick} />
         </section>
 
         {/* ---------- The chart ---------- */}
-        <div className="min-w-0 lg:col-start-2 lg:row-start-2 wide:col-start-3 wide:row-start-1">
+        <div className={`min-w-0 lg:col-start-2 lg:row-start-2 wide:col-start-3 wide:row-start-1 ${s.order.length ? "" : "max-lg:hidden"}`}>
         <Chart
           lang={L}
           calls={s.calls}

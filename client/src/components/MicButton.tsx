@@ -8,7 +8,7 @@ interface Props {
   disabled?: boolean;
   onTap: () => void;
   size?: "lg" | "md";
-  /** Hide the text label (used in the phone bottom bar). */
+  /** Icon-only key (used in the phone bottom bar). */
   compact?: boolean;
   lang?: Lang;
 }
@@ -18,29 +18,40 @@ interface Props {
  * when you stop talking. While the app speaks, a tap cuts it short.
  */
 export function MicButton({ micOn, speaking, disabled, onTap, size = "lg", compact = false, lang = "en" }: Props) {
-  const dim = size === "lg" ? "h-[4.5rem] w-[4.5rem]" : "h-12 w-12";
   const label = speaking ? UI.interrupt[lang] : micOn ? UI.listening[lang] : UI.tapSpeak[lang];
-  return (
-    <div className={`flex items-center gap-3 ${compact ? "" : "w-full"}`}>
-      <button type="button" onClick={onTap} disabled={disabled} aria-label={label} aria-pressed={micOn} className={`ptt shrink-0 ${dim}`}>
-        {speaking ? (
-          <span className="flex items-center gap-1" aria-hidden>
-            {[0, 1, 2, 3].map((i) => (
-              <span key={i} className="speak-bar" style={{ animationDelay: `${i * 0.12}s`, height: size === "lg" ? 22 : 16 }} />
-            ))}
-          </span>
-        ) : micOn ? (
-          <Square aria-hidden fill="currentColor" className={size === "lg" ? "h-6 w-6" : "h-4 w-4"} />
-        ) : (
-          <Mic aria-hidden strokeWidth={2.25} className={size === "lg" ? "h-8 w-8" : "h-5 w-5"} />
-        )}
+  const icon = speaking ? (
+    <span className="flex items-center gap-1" aria-hidden>
+      {[0, 1, 2, 3].map((i) => (
+        <span key={i} className="speak-bar" style={{ animationDelay: `${i * 0.12}s`, height: compact ? 16 : 20 }} />
+      ))}
+    </span>
+  ) : micOn ? (
+    <Square aria-hidden fill="currentColor" className={compact ? "h-4 w-4" : "h-5 w-5"} />
+  ) : (
+    <Mic aria-hidden strokeWidth={2.25} className={compact || size === "md" ? "h-5 w-5" : "h-7 w-7"} />
+  );
+
+  if (compact) {
+    return (
+      <button type="button" onClick={onTap} disabled={disabled} aria-label={label} aria-pressed={micOn} className="ptt h-12 w-12 shrink-0">
+        {icon}
       </button>
-      {!compact && (
-        <span className="flex min-w-0 items-center gap-2 text-[0.95rem] font-semibold text-ink">
-          {micOn && <span className="rec-dot text-orange" aria-hidden />}
-          {label}
-        </span>
-      )}
-    </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onTap}
+      disabled={disabled}
+      aria-label={label}
+      aria-pressed={micOn}
+      className="ptt min-h-[4.25rem] w-full justify-start gap-4 px-5 text-left"
+    >
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center">{icon}</span>
+      <span className="flex min-w-0 items-center gap-2 text-[1.05rem] font-semibold leading-tight">
+        {micOn && <span className="rec-dot" aria-hidden />}
+        {label}
+      </span>
+    </button>
   );
 }

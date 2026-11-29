@@ -784,6 +784,12 @@ header.sticky, .fixed.bottom-0.border-t { background: var(--color-paper) !import
 .ptt:disabled { opacity: 0.45; }
 .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: print-head 1s ease-in-out infinite; }
 
+/* Phone: row buttons fill their grid cell; the call transcript toggle spans the row when it's alone. */
+@media (max-width: 767px) {
+  .row-actions .btn { width: 100%; justify-content: center; }
+  .row-actions > :last-child:nth-child(odd) { grid-column: span 2; }
+}
+
 /* Example requests: a ruled list, like lines on a form. */
 .examples { border-top: 1px solid var(--color-rule); }
 .examples button {

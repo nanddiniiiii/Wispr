@@ -38,7 +38,11 @@ export function SwarmMap({ origin, calls, order, summary, wide, highlightId, rou
     L.control.zoom({ position: "bottomright" }).addTo(m);
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
-    const ro = new ResizeObserver(() => m.invalidateSize());
+    const ro = new ResizeObserver(() => {
+      m.invalidateSize();
+      // Shown after being hidden: re-frame the calls now that the map has a size.
+      lastFitKey.current = "";
+    });
     ro.observe(el.current);
     return () => {
       ro.disconnect();
@@ -112,9 +116,19 @@ export function SwarmMap({ origin, calls, order, summary, wide, highlightId, rou
     const key = `${origin?.lat}:${origin?.lng}:${order.join(",")}:${route ? highlightId : ""}:${wide}`;
     if (key !== lastFitKey.current) {
       lastFitKey.current = key;
-      if (route?.length) m.flyToBounds(L.latLngBounds(route), { padding: [36, 36], duration: 0.9, maxZoom: 15 });
-      else if (pts.length > 1) m.flyToBounds(L.latLngBounds(pts), { padding: [40, 40], duration: 0.9, maxZoom: 14 });
-      else if (origin) m.flyTo([origin.lat, origin.lng], 12, { duration: 0.8 });
+      // The map may have just become visible (it's hidden on phones before a search): measure it first.
+      // An animated fly needs a real size; with none yet, jump without animation, and never let a camera
+      // move take the page down.
+      m.invalidateSize();
+      const size = m.getSize();
+      const animate = size.x > 0 && size.y > 0;
+      try {
+        if (route?.length) m.flyToBounds(L.latLngBounds(route), { padding: [36, 36], duration: 0.9, maxZoom: 15, animate });
+        else if (pts.length > 1) (animate ? m.flyToBounds.bind(m) : m.fitBounds.bind(m))(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 14, ...(animate ? { duration: 0.9 } : {}) });
+        else if (origin) m.setView([origin.lat, origin.lng], 12, { animate });
+      } catch {
+        lastFitKey.current = ""; // try again on the next update, once the map has a size
+      }
     }
   }, [origin, calls, order, summary, wide, highlightId, route, guidePoint, onPick]);
 

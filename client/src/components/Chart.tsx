@@ -216,7 +216,7 @@ function Row(p: {
 
   return (
     <div role="row" className={`t-acc border-b border-rule last:border-b-0 ${tint}`} data-open={String(open)}>
-      <div className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-start gap-3 px-4 py-3 md:grid-cols-[3rem_minmax(0,1fr)_4.5rem_5rem_9rem] md:items-center md:px-5">
+      <div className="grid grid-cols-[2.25rem_minmax(0,1fr)] items-start gap-3 px-4 pb-2 pt-4 md:grid-cols-[3rem_minmax(0,1fr)_4.5rem_5rem_9rem] md:items-center md:px-5">
         <span role="cell" className="pt-0.5 md:pt-0">
           {ranked ? (
             <span className="rank-num num inline-flex h-8 w-8 items-center justify-center rounded-lg bg-ink text-base font-bold text-paper" aria-label={`Option ${p.rank! + 1}`}>
@@ -228,17 +228,18 @@ function Row(p: {
         </span>
         <span role="cell" className="min-w-0">
           <span className="flex items-center gap-2">
-            <span className="truncate font-semibold" title={h.name}>
+            <span className="line-clamp-2 font-semibold leading-snug" title={h.name}>
               {h.name}
             </span>
             {c.human && <span className="shrink-0 rounded bg-orange/20 px-1.5 text-[11px] font-semibold text-orange-ink">{UI.livePerson[L]}</span>}
             {h.freeCare && <FreeCare lang={L} />}
           </span>
-          <span className="block text-sm text-ink-3">
-            {h.area}
-            <span className="num whitespace-nowrap md:hidden">
-              {" "}
-              · {fmt.km(c.distanceKm)} km · {c.etaMin} {UI.minutes[L]}
+          <span className="block text-sm text-ink-3">{h.area}</span>
+          {/* Phone: the status stamp and distance on their own line, so the name keeps the full width. */}
+          <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 md:hidden">
+            <StatusCell call={c} lang={L} />
+            <span className="num whitespace-nowrap text-sm text-ink-2">
+              {fmt.km(c.distanceKm)} km · {c.etaMin} {UI.minutes[L]}
             </span>
           </span>
         </span>
@@ -246,21 +247,21 @@ function Row(p: {
         <span role="cell" className="num hidden text-right text-ink-2 md:block">
           {c.etaMin} <span className="text-xs text-ink-3">{UI.minutes[L]}</span>
         </span>
-        <span role="cell" className="justify-self-end md:justify-self-start">
+        <span role="cell" className="hidden md:block md:justify-self-start">
           <StatusCell call={c} lang={L} />
         </span>
       </div>
 
-      {c.recent && !c.recent.skipped && (
-        <p className="px-4 pb-2 text-xs text-ink-3 md:pl-[4.75rem] md:pr-5">
+      {c.recent && !c.recent.skipped && !final && (
+        <p className="pb-2 pl-[3.75rem] pr-4 text-xs text-ink-3 md:pl-[4.75rem] md:pr-5">
           {UI.recent[L]} <span className="font-semibold text-ink-2">{STATUS_LABEL[c.recent.status][L]}</span> {c.recent.minutesAgo} {UI.minAgo[L]}{" "}
           {c.recent.source === "desk" ? UI.fromDesk[L] : UI.fromSearch[L]}
         </p>
       )}
       {(final || c.transcript.length > 0) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pb-3 md:pl-[4.75rem] md:pr-5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-3 pb-4 pl-[3.75rem] pr-4 md:pb-3 md:pl-[4.75rem] md:pr-5">
           {final && (detail || c.proof) && (
-            <p className="min-w-0 flex-1 basis-60 text-[0.9375rem] leading-snug">
+            <p className="min-w-0 flex-1 basis-full text-[0.9375rem] leading-snug md:basis-60">
               {detail && <span className={`font-semibold ${c.status === "AVAILABLE" ? "text-ok" : "text-maybe"}`}>{detail}. </span>}
               {c.proof && <span className="text-ink-2">“{c.proof}”</span>}
             </p>
@@ -271,7 +272,7 @@ function Row(p: {
               {p.holding ? UI.holdingNow[L] : p.holdKept ? UI.held[L] : p.holdKept === false ? (c.status === "AVAILABLE" ? UI.taken[L] : UI.notYet[L]) : UI.unconfirmed[L]}
             </p>
           )}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="row-actions grid w-full grid-cols-2 gap-2 md:ml-auto md:flex md:w-auto md:flex-wrap md:items-center">
             {callable && !p.readOnly && (
               <button type="button" className="btn btn-ink btn-sm" disabled={p.holding || p.rechecking} onClick={p.onCall}>
                 <Phone aria-hidden className="h-4 w-4" /> {c.status === "AVAILABLE" ? UI.call[L] : UI.callAgain[L]}

@@ -105,7 +105,14 @@ export async function speak(text: string, opts: SpeakOptions = {}): Promise<void
         endAudio = end;
         a.onended = end;
         a.onerror = end;
-        a.play().catch(end);
+        // Phones may block audio that starts without a tap: then use the device's own voice instead.
+        a.play().catch(() => {
+          if (finished) return;
+          finished = true;
+          if (audio === a) audio = null;
+          speaking = false;
+          void browserSpeak(text, opts).then(resolve);
+        });
       });
     }
     if (!speaking) return; // cancelled while fetching
