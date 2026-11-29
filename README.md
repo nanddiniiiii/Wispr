@@ -2,7 +2,7 @@
 
 **Say one sentence. Swarm Caller phones every nearby hospital, pharmacy or blood bank at once and tells you who has what you need.**
 
-**Live app:** https://swarm-caller.onrender.com (open in Chrome; on Android tap ⋮ → *Install app*)
+**Demo video (3 min):** https://youtu.be/oXdKU8dvm48 · **Live app:** https://swarm-caller.onrender.com (open in Chrome; on Android tap ⋮ → *Install app*)
 
 In a medical emergency in India, families find an ICU bed, blood or a scarce medicine by phoning places one at a time: busy lines, hold music, a stressed relative in a noisy corridor. India has an estimated 2.3 ICU beds per 100,000 people and no live record of what is free where, so the answer only exists on front-desk phone lines.
 
