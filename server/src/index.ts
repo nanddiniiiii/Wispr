@@ -56,15 +56,24 @@ app.post("/api/understand", async (req, res) => {
 /** Which optional AI layers are on (keys live only in the server's environment). */
 app.get("/api/config", async (_req, res) => {
   const err = (e: { message: string; at: number }) => (e.at ? { error: e.message.slice(0, 300), minutesAgo: Math.round((Date.now() - e.at) / 60000) } : undefined);
-  res.json({ gemini: geminiEnabled(), sarvam: sarvamEnabled(), model: await geminiModel(), lastErrors: { gemini: err(geminiLastError), sarvam: err(sarvamLastError) } });
+  res.json({ gemini: geminiEnabled(), sarvam: sarvamEnabled(), model: await geminiModel(), lastErrors: { gemini: err(geminiLastError), sarvam: err(sarvamLastError) }, lastSpeech: lastStt ? { ...lastStt, minutesAgo: Math.round((Date.now() - lastStt.at) / 60000) } : undefined });
 });
 
 /** Speech-to-text (Sarvam, optional): Indian accents and mixed English / Hindi / Kannada. */
+let lastStt: { at: number; bytes: number; ok: boolean; words: number; diag: unknown } | null = null;
 app.post("/api/stt", express.raw({ type: () => true, limit: "4mb" }), async (req, res) => {
   if (!sarvamEnabled()) return res.status(503).json({ error: "no-sarvam" });
   const body = req.body as Buffer;
   if (!Buffer.isBuffer(body) || body.length < 500) return res.status(400).json({ error: "no-audio" });
   const r = await transcribe(body, String(req.headers["content-type"] ?? "audio/webm"));
+  // Diagnostics for phones (mic readings and sizes only; never the audio or the words).
+  let diag: unknown;
+  try {
+    diag = JSON.parse(String(req.headers["x-diag"] ?? "null"));
+  } catch {
+    diag = null;
+  }
+  lastStt = { at: Date.now(), bytes: body.length, ok: Boolean(r), words: r?.text ? r.text.split(/\s+/).length : 0, diag };
   if (!r) return res.status(502).json({ error: "stt-failed" });
   res.json(r);
 });

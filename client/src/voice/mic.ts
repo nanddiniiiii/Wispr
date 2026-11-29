@@ -52,6 +52,11 @@ export async function getMic(): Promise<MediaStream> {
 }
 
 /** Current loudness (RMS, 0..1) of the cleaned-up mic signal; 0 when the mic is closed. */
+/** For diagnostics: is audio actually flowing (context running, samples arriving)? */
+export function micInfo() {
+  return { ctxState: ctx?.state ?? "none", rate: ctx?.sampleRate ?? 0, chunks: pcm.length, capturing, hasProc: Boolean(proc) };
+}
+
 export function micLevel(): number {
   if (!analyser || !buf) return 0;
   if (ctx?.state === "suspended") void ctx.resume();

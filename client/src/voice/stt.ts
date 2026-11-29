@@ -1,6 +1,6 @@
 import type { Lang } from "@swarm/shared";
 import { getConfig } from "../lib/config";
-import { getMic, micLevel, micTrack, releaseMic, startCapture, stopCapture } from "./mic";
+import { getMic, micInfo, micLevel, micTrack, releaseMic, startCapture, stopCapture } from "./mic";
 
 // Speech-to-text.
 //  - Sarvam AI (when the server has a key): the utterance is recorded from the cleaned-up mic stream
@@ -56,9 +56,11 @@ export function stopListening() {
   abortCurrent = null;
 }
 
-async function sarvamTranscribe(blob: Blob): Promise<{ text: string; lang: Lang; confidence: number | null } | null> {
+async function sarvamTranscribe(blob: Blob, diag?: Record<string, unknown>): Promise<{ text: string; lang: Lang; confidence: number | null } | null> {
   try {
-    const res = await fetch("/api/stt", { method: "POST", headers: { "content-type": blob.type || "audio/webm" }, body: blob });
+    const headers: Record<string, string> = { "content-type": blob.type || "audio/wav" };
+    if (diag) headers["x-diag"] = JSON.stringify(diag).slice(0, 600);
+    const res = await fetch("/api/stt", { method: "POST", headers, body: blob });
     if (!res.ok) return null;
     const d = (await res.json()) as { text?: string; lang?: Lang; confidence?: number | null; error?: string };
     if (d.error || !d.text) return null;
@@ -106,6 +108,8 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     let quietSince = 0;
     let lastActivity = 0;
     let noiseFloor = 0;
+    let peak = 0;
+    let heardByMeter = false;
 
     const cleanup = () => {
       cancelAnimationFrame(raf);
@@ -144,9 +148,11 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
       const browserResult = (): ListenResult | null => (srText.trim() ? { text: srText.trim(), confidence: srConf > 0 ? srConf : 0.85, via: "browser" } : null);
       if (!recording || !heard) return done(browserResult());
       recording = false;
+      const info = micInfo();
       const blob = stopCapture();
+      const diag = { mobile, peak: Math.round(peak * 1000) / 1000, floor: Math.round(noiseFloor * 1000) / 1000, heardByMeter, ...info, bytes: blob?.size ?? 0, ms: Date.now() - started, ua: navigator.userAgent.slice(0, 120) };
       void (async () => {
-        const s = blob && blob.size > 8000 ? await sarvamTranscribe(blob) : null;
+        const s = blob && blob.size > 8000 ? await sarvamTranscribe(blob, diag) : null;
         if (settled) return;
         if (s?.text) {
           // Sarvam gives no word confidence, and its language probability is low for mixed speech (not noise),
@@ -159,8 +165,14 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
       })();
     };
 
+    // Nothing loud enough heard yet. When we're recording, don't trust the loudness check alone (phones
+    // filter and quieten the mic): send what was recorded and let Sarvam decide if there were words.
     const silenceTimer = setTimeout(() => {
-      if (!heard) done(null);
+      if (heard) return;
+      if (recording) {
+        heard = true;
+        finish();
+      } else done(null);
     }, opts.silenceMs ?? 8000);
     // People pause mid-sentence ("ICU bed… near Jayanagar"): keep listening until they have been quiet
     // for a while after their last word, up to 25 seconds in all.
@@ -226,6 +238,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     const tick = () => {
       const lvl = micLevel();
       const now = Date.now();
+      peak = Math.max(peak, lvl);
       const meterCounts = !SRC || srEnded;
       // Phones clean up and quieten the mic signal, so "speaking" is judged against this room's own
       // background level (measured in the first half second), not a fixed number.
@@ -236,6 +249,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
         quietSince = 0;
         if (now - loudSince > 180) {
           heard = true;
+          heardByMeter = true;
           if (meterCounts) lastActivity = now;
         }
       } else {
