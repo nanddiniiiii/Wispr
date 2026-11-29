@@ -162,7 +162,7 @@ docs/     the 48-hour build plan
 
 ## Credits
 
-Interface design (the "reservation chart") by Rishabh; built together for the hackathon.
+Built by **Team NSR** for the hackathon. Interface design (the "reservation chart") by Rishabh.
 
 ## License
 
