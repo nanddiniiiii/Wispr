@@ -42,9 +42,9 @@
 <section class="slide navy">
   <h1 style="margin-top:0.9in">Swarm Caller</h1>
   <p style="font-size:22pt;line-height:1.35;max-width:10.6in">You say what you need and where. It phones the 12 nearest hospitals, pharmacies or blood banks at the same time and tells you who has it.</p>
-  <p style="margin-top:18pt;font-size:15pt;line-height:1.4;max-width:10.6in">Built for the phone at both ends: the family speaks to it, and a real person can answer as the hospital from a second phone (slide 5).</p>
+  <p style="margin-top:18pt;font-size:15pt;line-height:1.4;max-width:10.6in">Built for the phone at both ends: the family speaks to it, and a real person can answer as the hospital from a second phone (slide 6).</p>
   <p style="margin-top:22pt;font-size:13pt">Team NSR &nbsp;·&nbsp; Live app: swarm-caller.onrender.com &nbsp;·&nbsp; Code: github.com/nanddiniiiii/Wispr</p>
-  <p class="src">A working prototype. The places, phone numbers, distances and routes are real. The phone calls are simulated; slide 7 shows exactly which parts.</p>
+  <p class="src">A working prototype. The places, phone numbers, distances and routes are real. The phone calls are simulated; slide 8 shows exactly which parts.</p>
 </section>
 
 <!-- 2 Problem -->
@@ -65,9 +65,29 @@
   <p class="src">1. CDDEP / Princeton researchers, "State-wise estimates of current hospital beds, ICU beds and ventilators in India", medRxiv, 2020: https://www.medrxiv.org/content/10.1101/2020.06.16.20132787v1 · One Health Trust (formerly CDDEP) brief: https://onehealthtrust.org/news-media/blog/covid-19-in-india-state-wise-estimates-of-current-hospital-beds-icu-beds-and-ventilators/<br/>2. "Challenges in the delivery of critical care in India during the COVID-19 pandemic", Journal of the Intensive Care Society, 2020: https://doi.org/10.1177/1751143720952590</p>
 </section>
 
-<!-- 3 Solution -->
+<!-- 3 Today -->
 <section class="slide">
   <span class="num">3</span>
+  <h2>What families do today, and why it isn't enough</h2>
+  <table style="font-size:12.5pt">
+    <tr><th style="width:24%">What people do now</th><th style="width:38%">What it's good for</th><th>Where it falls short in an emergency</th></tr>
+    <tr><td>Phone hospitals one by one</td><td>The answer comes straight from the front desk.</td><td>One call at a time: busy lines, hold, transfers, "try later", then the next number. Each round takes minutes.</td></tr>
+    <tr><td>Call 108</td><td>The right first call when someone needs an ambulance.</td><td>Getting an ambulance and finding which hospital has a free ICU bed, blood group or medicine are separate problems.</td></tr>
+    <tr><td>State or city bed dashboards, where they exist</td><td>A single place to look, when hospitals keep them updated.</td><td>Only as current as the last update, and not every place, bed type, blood group or medicine is listed. Nobody calls to check.</td></tr>
+    <tr><td>WhatsApp groups and asking around</td><td>Fast to send; people want to help.</td><td>Answers arrive scattered and unverified, often after the moment has passed.</td></tr>
+    <tr><td>A hospital's own website or app</td><td>Details about that one hospital.</td><td>One hospital at a time, and few show live availability.</td></tr>
+  </table>
+  <h3 style="margin-top:16pt">What Swarm Caller does differently</h3>
+  <ul>
+    <li>It makes the calls for you: the 12 nearest suitable places at the same time, by voice, in English, Hindi, Kannada or a mix.</li>
+    <li>Every answer comes with the desk's own words, and answers are shared for 30 minutes, so the next family starts ahead.</li>
+    <li>It works alongside 108, not instead of it: emergency words bring up "Call 108" first.</li>
+  </ul>
+</section>
+
+<!-- 4 Solution -->
+<section class="slide">
+  <span class="num">4</span>
   <h2>What Swarm Caller does</h2>
   <div class="wide-left" style="grid-template-columns:1fr 3.1in">
     <div class="tight">
@@ -83,9 +103,9 @@
   </div>
 </section>
 
-<!-- 4 Features -->
+<!-- 5 Features -->
 <section class="slide">
-  <span class="num">4</span>
+  <span class="num">5</span>
   <h2>Built and running today</h2>
   <div class="two">
     <ul>
@@ -105,9 +125,9 @@
   </div>
 </section>
 
-<!-- 5 Phone -->
+<!-- 6 Phone -->
 <section class="slide">
-  <span class="num">5</span>
+  <span class="num">6</span>
   <h2>Both ends of the call work on a phone</h2>
   <div class="two">
     <div>
@@ -133,9 +153,9 @@
   <p class="small" style="margin-top:12pt">Why it matters: it shows the AI understanding a real human, not just itself, and it is how a partner hospital joins before real phone lines are connected. The private code means a desk only rings for its own pair. This did not fit in the 3-minute video; with two phones it takes about a minute to try.</p>
 </section>
 
-<!-- 6 Architecture -->
+<!-- 7 Architecture -->
 <section class="slide">
-  <span class="num">6</span>
+  <span class="num">7</span>
   <h2>Architecture</h2>
   <svg viewBox="0 0 1180 470" width="100%" height="4.9in" font-family="Segoe UI, Arial, sans-serif" font-size="15">
     <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1f2b4d"/></marker></defs>
@@ -176,9 +196,9 @@
   <p class="small">In words: the phone sends what the user said to the server. The server works out the need and place, finds the 12 nearest suitable places with OpenStreetMap and OSRM, and runs 12 call state machines in parallel. Each call's front desk is either simulated or a real person on the desk page. A separate reader, which never sees the simulated outcome, decides what each reply meant, with rules able to veto any "Available". Results stream back to the phone live over Socket.io. Gemini and Sarvam are optional; without keys the same pipeline runs on rules, a phrase bank and the browser's speech.</p>
 </section>
 
-<!-- 7 Real vs simulated -->
+<!-- 8 Real vs simulated -->
 <section class="slide">
-  <span class="num">7</span>
+  <span class="num">8</span>
   <h2>What is real and what is simulated</h2>
   <table>
     <tr><th style="width:21%">Step</th><th>How it works</th><th style="width:19%">Real?</th></tr>
@@ -192,9 +212,9 @@
   <p class="small" style="margin-top:12pt">Why simulate the calls: automatically phoning real hospitals without their agreement would tie up emergency lines. Real calls come later, only with hospitals that opt in.</p>
 </section>
 
-<!-- 8 Evidence -->
+<!-- 9 Evidence -->
 <section class="slide">
-  <span class="num">8</span>
+  <span class="num">9</span>
   <h2>How well it reads replies, and how we measured it</h2>
   <div class="two">
     <div>
@@ -206,15 +226,15 @@
     <div>
       <p>The 99.9% is flattering: the simulator's phrases and the rules were written by the same people. The fairer check is 114 hand-written cases the simulator never produces, in English, Hindi and Kannada script, including "Available? No, sorry." and "We had one free bed but it just got taken." All pass.</p>
       <p>Some of those cases deliberately make the AI reader say "Available" on a bad line or a "no"; the rules overrule it every time.</p>
-      <p>What we have not measured: accuracy on real hospital calls. That needs the pilot on slide 12.</p>
+      <p>What we have not measured: accuracy on real hospital calls. That needs the pilot on slide 13.</p>
     </div>
   </div>
   <p class="src">Reproduce: "npm run eval" and "npm test" in the repository (no network or API keys needed). Method and results: docs/EVALUATION.md.</p>
 </section>
 
-<!-- 9 Market -->
+<!-- 10 Market -->
 <section class="slide">
-  <span class="num">9</span>
+  <span class="num">10</span>
   <h2>Who would use it</h2>
   <div class="two">
     <div>
@@ -240,9 +260,9 @@
   <p class="src">3. BBMP delimitation note, 2019 (census 2011: 84,43,675): https://data.opencity.in/dataset/23239fff-4694-44bf-bc16-0c6d0d580d76/resource/a354f3f2-7d9d-43d6-9895-e9db826ed53a/download/bbmp-delimitation-note-2019.pdf<br/>4. Ministry of Health and Family Welfare, update on PM-JAY: https://mohfw.gov.in/press-info/7556</p>
 </section>
 
-<!-- 10 Dependencies -->
+<!-- 11 Dependencies -->
 <section class="slide">
-  <span class="num">10</span>
+  <span class="num">11</span>
   <h2>Third-party dependencies: cost and what breaks if they fail</h2>
   <table>
     <tr><th style="width:15%">Service</th><th style="width:17%">We use it for</th><th style="width:31%">Cost / limits today</th><th>If it fails or gets expensive</th></tr>
@@ -256,14 +276,14 @@
   <p class="src">5. https://ai.google.dev/gemini-api/docs/rate-limits · https://ai.google.dev/gemini-api/terms &nbsp; 6. https://docs.sarvam.ai/api-reference-docs/getting-started/pricing &nbsp; 7. https://operations.osmfoundation.org/policies/nominatim/ &nbsp; 8. https://github.com/Project-OSRM/osrm-backend/wiki/API%20Usage%20Policy &nbsp; 9. https://render.com/docs/free</p>
 </section>
 
-<!-- 11 Cost -->
+<!-- 12 Cost -->
 <section class="slide">
-  <span class="num">11</span>
+  <span class="num">12</span>
   <h2>What it costs to run</h2>
   <div class="two">
     <div>
       <p>Right now: nothing. Every service is on a free tier or a free public server, and the whole app also works with no API keys at all.</p>
-      <p>With the AI turned on, one search makes about three Gemini requests (one writes all 12 desks' lines, one reads them, a few more read garbled lines) and a handful of short speech clips. Speech clips are the part with a clear price, using Sarvam's published rates on slide 10.</p>
+      <p>With the AI turned on, one search makes about three Gemini requests (one writes all 12 desks' lines, one reads them, a few more read garbled lines) and a handful of short speech clips. Speech clips are the part with a clear price, using Sarvam's published rates on slide 11.</p>
     </div>
     <div>
       <p>The real cost arrives with real calls: up to 12 short phone calls per search. Two things already in the app keep that down:</p>
@@ -276,9 +296,9 @@
   </div>
 </section>
 
-<!-- 12 GTM -->
+<!-- 13 GTM -->
 <section class="slide">
-  <span class="num">12</span>
+  <span class="num">13</span>
   <h2>Go-to-market: one city, the front desks first</h2>
   <table>
     <tr><th style="width:18%">When</th><th>What we do</th><th style="width:28%">How we know it worked</th></tr>
@@ -289,9 +309,9 @@
   <p class="small" style="margin-top:10pt">Money: free for families, always. Hospitals pay for the bed board; insurers and employers pay for capacity data on their network hospitals; government work through contracts or grants.</p>
 </section>
 
-<!-- 13 Risks -->
+<!-- 14 Risks -->
 <section class="slide">
-  <span class="num">13</span>
+  <span class="num">14</span>
   <h2>Risks we know about</h2>
   <table>
     <tr><th style="width:30%">Risk</th><th>What we do about it</th></tr>
@@ -304,9 +324,9 @@
   </table>
 </section>
 
-<!-- 14 Close -->
+<!-- 15 Close -->
 <section class="slide navy">
-  <span class="num">14</span>
+  <span class="num">15</span>
   <h2 style="margin-top:0.4in;font-size:30pt">Where we are, and what we need next</h2>
   <div class="two">
     <div>
@@ -315,7 +335,7 @@
         <li>Voice-first app on any phone browser, in three languages.</li>
         <li>Real places, distances and road routes for Bangalore.</li>
         <li>12 simulated calls in parallel, an AI reader with a rules veto, measured accuracy.</li>
-        <li>Works on a phone at both ends: the family's voice app, and a real person answering as the hospital from a second phone (slide 5).</li>
+        <li>Works on a phone at both ends: the family's voice app, and a real person answering as the hospital from a second phone (slide 6).</li>
       </ul>
     </div>
     <div>
