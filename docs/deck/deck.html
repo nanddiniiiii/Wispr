@@ -28,6 +28,9 @@
   .navy .src, .navy .src a { color: #c9d0e0; }
   .quote { border-left: 4px solid #f7941d; padding: 4pt 0 4pt 14pt; font-size: 16pt; line-height: 1.4; margin: 6pt 0 14pt; }
   .stat { font-size: 40pt; font-weight: 800; color: #e07c05; line-height: 1; margin: 0 0 2pt; }
+  .tight p { font-size: 13pt; line-height: 1.4; margin-bottom: 8pt; }
+  .phone { display:inline-block; border: 9px solid #1f2b4d; border-radius: 26px; overflow: hidden; height: 4.85in; }
+  .phone img { height: 100%; display: block; }
   img.shot { width: 100%; border: 1px solid #d9dce5; border-radius: 8px; }
   .small { font-size: 11.5pt; color: #3f4a6b; }
   sup { font-size: 9pt; color: #e07c05; }
@@ -65,16 +68,16 @@
 <section class="slide">
   <span class="num">3</span>
   <h2>What Swarm Caller does</h2>
-  <div class="wide-left">
-    <div>
+  <div class="wide-left" style="grid-template-columns:1fr 3.1in">
+    <div class="tight">
       <p><b>You speak one sentence</b>, in English, Hindi, Kannada or a mix: "I need an ICU bed with a ventilator near Malleshwaram, my father had a heart attack." It repeats back what and where, and gives you three seconds to say "stop" or correct it.</p>
       <p><b>It calls 12 places at once</b>: the nearest by road that offer what you asked for. Each call deals with what real calls throw at you: a busy line, being put on hold, a transfer, a question back ("how old is the patient?"), a bad line, a reply in Hindi or Kannada.</p>
       <p><b>It tells you the answer out loud</b>: who has it, who to ask for, how many minutes away. Say "call the first one" and it calls back to keep it for you, draws the road route, reads out the turns, and gives you a card with a QR code to show at the emergency desk.</p>
       <p class="small">One rule is built into the code: nothing is shown as Available unless a reply clearly said so. A crackly "yes" gets asked again; if it is still unclear, it shows "Maybe, call to confirm".</p>
     </div>
-    <div>
-      <img class="shot" src="screen-results.jpg" alt="Swarm Caller results screen: spoken summary on the left, the chart of called places with status and the desk's words on the right" />
-      <p class="small" style="margin-top:6pt">The results screen: every place called is a row with distance, arrival time, status and the words the desk used.</p>
+    <div style="text-align:center">
+      <div class="phone"><img src="screen-phone.jpg" alt="Swarm Caller on a phone: three places found with O negative blood, each with distance, arrival time, a Free care tag where it applies, and the desk's own words; the spoken summary runs along the bottom" /></div>
+      <p class="small" style="margin-top:6pt">On a phone: the places that have it, with the desk's own words, and the spoken answer at the bottom.</p>
     </div>
   </div>
 </section>
