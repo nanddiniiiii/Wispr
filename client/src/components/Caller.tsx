@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { AREAS, NEED_SHORT, type Lang, type Place, type RankedOption } from "@swarm/shared";
+import { AlertTriangle, LocateFixed, Moon, Navigation, Phone, Play, SlidersHorizontal, Sun, X } from "lucide-react";
+import { NEED_SHORT, type Lang, type Place } from "@swarm/shared";
 import { useController } from "../flow/useController";
 import { MicButton } from "./MicButton";
 import { SwarmMap } from "./SwarmMap";
-import { HospitalCard } from "./HospitalCard";
-import { STATUS_UI, directionsUrl } from "../lib/status";
+import { Chart } from "./Chart";
+import { Dropdown, LangTabs, TextSwap, Toggle } from "./ui";
+import { directionsUrl } from "../lib/status";
 import { useInstall } from "../lib/install";
-import { EXAMPLES, STATUS_LABEL, UI, fmt } from "../lib/i18n";
+import { EXAMPLES, UI, fmt } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
-
-
+import { appliedProcessing } from "../voice/mic";
 
 export function Caller() {
   const { state: s, c } = useController();
@@ -17,9 +18,9 @@ export function Caller() {
   const [typed, setTyped] = useState("");
   const [showType, setShowType] = useState(false);
   const [startedAt, setStartedAt] = useState<number>();
+  const [endedAt, setEndedAt] = useState<number>();
   const [now, setNow] = useState(Date.now());
 
-  const [endedAt, setEndedAt] = useState<number>();
   useEffect(() => {
     if (s.phase === "swarming") {
       setStartedAt((t) => (endedAt ? Date.now() : (t ?? Date.now())));
@@ -40,161 +41,172 @@ export function Caller() {
     if (s.error === "unsupported" || s.error === "mic-blocked") setShowType(true);
   }, [s.error]);
 
-  const calls = s.order.map((id) => s.calls[id]).filter(Boolean);
-  const replied = calls.filter((x) => ["AVAILABLE", "MAYBE", "FULL"].includes(x.status)).length;
-  const beds = calls.filter((x) => x.status === "AVAILABLE").length;
   const elapsed = startedAt ? Math.max(0, Math.floor(((endedAt ?? now) - startedAt) / 1000)) : 0;
-  const rankOf = useMemo(() => {
-    const m = new Map<string, number>();
-    s.summary?.options.forEach((o, i) => m.set(o.placeId, i));
-    return m;
-  }, [s.summary]);
-  const sortedCalls = useMemo(() => {
-    if (!s.summary) return calls;
-    return [...calls].sort((a, b) => (rankOf.get(a.placeId) ?? 99) - (rankOf.get(b.placeId) ?? 99) || a.etaMin - b.etaMin);
-  }, [calls, s.summary, rankOf]);
-
   const origin = s.draft.origin;
-  const busy = s.phase === "swarming" || s.phase === "holding";
   const panelPlace: Place | undefined = s.panelPlaceId ? s.calls[s.panelPlaceId]?.place : undefined;
+  const panelCall = s.panelPlaceId ? s.calls[s.panelPlaceId] : undefined;
+  const caption = s.appSaid || UI.intro[L];
+  const onPick = useMemo(() => (id: string) => c.listenIn(id), [c]);
 
   return (
     <div className="flex min-h-full flex-col">
-      <Header lang={L} onLang={c.setChipLang} testMode={s.testMode} onTest={c.toggleTestMode} interrupt={s.interruptByVoice} onInterrupt={c.toggleInterrupt} sounds={s.sounds} onSounds={c.toggleSounds} connected={s.connected} desks={s.desksOnline} />
+      <Header lang={L} onLang={c.setChipLang} />
 
       {s.emergency && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 bg-bad px-4 py-3 text-white">
-          <p className="font-semibold">{UI.emergency[L]}</p>
-          <div className="flex gap-2">
-            <a href="tel:108" className="rounded-lg bg-white px-4 py-2 font-bold text-[#c0262d] shadow">{UI.call108[L]}</a>
-            <button onClick={c.dismissEmergency} className="rounded-lg border border-white/60 px-3 py-2 text-sm">{UI.dismiss[L]}</button>
+        <div role="alert" className="border-b border-bad-solid bg-bad-solid text-white">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <p className="flex items-center gap-2.5 text-lg font-bold">
+              <AlertTriangle aria-hidden className="h-6 w-6 shrink-0" />
+              <span>
+                {UI.emergency[L]} <span className="font-medium opacity-90">{UI.emergencySub[L]}</span>
+              </span>
+            </p>
+            <div className="flex gap-2">
+              <a href="tel:108" className="btn min-h-[48px] bg-white px-5 text-lg font-bold text-[#a3141b]">
+                <Phone aria-hidden className="h-5 w-5" /> {UI.call108[L]}
+              </a>
+              <button onClick={c.dismissEmergency} className="btn border-white/60 text-white" aria-label={UI.dismiss[L]}>
+                <X aria-hidden className="h-5 w-5" />
+              </button>
+            </div>
           </div>
         </div>
       )}
       {s.error && <ErrorBar error={s.error} lang={L} />}
 
-      <main className={`mx-auto grid w-full max-w-[1400px] flex-1 gap-4 p-4 lg:grid-cols-[420px_1fr] ${s.phase !== "idle" ? "pb-28 lg:pb-4" : ""}`}>
-        {/* ---------- Conversation column ---------- */}
-        <section className="flex flex-col gap-4">
-          <div className="rounded-2xl border border-line bg-card p-5 shadow-sm">
-            <div className="min-h-[96px]" aria-live="polite">
-              <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand">
-                Swarm Caller
-                {s.demo && <span className="rounded-full bg-maybe-soft px-2 py-0.5 normal-case tracking-normal text-maybe">{UI.demoBadge[L]}</span>}
-              </p>
-              <p className="mt-1 text-lg font-semibold leading-snug">
-                {s.appSaid || UI.intro[L]}
+      <main className={`mx-auto grid w-full max-w-[1440px] flex-1 gap-4 px-4 py-4 sm:px-6 lg:grid-cols-[380px_minmax(0,1fr)] wide:grid-cols-[400px_minmax(0,1fr)_340px] ${s.phase !== "idle" ? "pb-28 lg:pb-6" : ""}`}>
+        {/* ---------- Conversation ---------- */}
+        <section aria-label="Conversation" className="flex flex-col gap-4">
+          <div className="rounded-2xl border border-rule bg-paper p-5">
+            <div className="min-h-[7.5rem]" aria-live="polite">
+              {s.demo && <p className="mb-2 inline-flex rounded-md bg-orange/20 px-2 py-0.5 text-xs font-semibold text-orange-ink">{UI.demoBadge[L]}</p>}
+              <p className="text-[1.375rem] font-semibold leading-[1.3] tracking-[-0.01em] sm:text-[1.5rem]">
+                <TextSwap text={caption} />
               </p>
               {(s.interim || s.userSaid) && (
-                <p className="mt-3 rounded-lg bg-paper px-3 py-2 text-sm text-ink-soft">
+                <p className="mt-3 text-[0.9375rem] leading-snug text-ink-2">
                   <span className="font-semibold text-ink">{UI.you[L]}: </span>
-                  {s.micOn && s.interim ? <span className="italic">{s.interim}…</span> : `“${s.userSaid}”`}
+                  {s.micOn && s.interim ? <span>{s.interim}…</span> : `“${s.userSaid}”`}
+                  {s.heardVia === "sarvam" && !s.micOn && <span className="num ml-1.5 text-[11px] text-ink-3">Sarvam</span>}
                 </p>
               )}
             </div>
 
-            <div className="mt-4 flex justify-center">
+            {(s.draft.need || origin) && s.phase !== "idle" && (
+              <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 border-y border-rule py-2.5 text-sm">
+                {s.draft.need && <span className="font-semibold">{NEED_SHORT[s.draft.need][L]}</span>}
+                {origin && (
+                  <>
+                    <span className="text-ink-3" aria-hidden>·</span>
+                    <span>{origin.label}</span>
+                  </>
+                )}
+                {s.locating && <span className="text-ink-3">…</span>}
+                {s.draft.condition && (
+                  <>
+                    <span className="text-ink-3" aria-hidden>·</span>
+                    <span className="text-ink-2">{s.draft.condition}</span>
+                  </>
+                )}
+                {s.draft.patientAge && (
+                  <>
+                    <span className="text-ink-3" aria-hidden>·</span>
+                    <span className="num text-ink-2">{s.draft.patientAge} y</span>
+                  </>
+                )}
+              </p>
+            )}
+
+            <div className="mt-5 flex justify-center">
               <MicButton lang={L} micOn={s.micOn} speaking={s.speaking} onTap={c.micTap} disabled={s.error === "unsupported"} />
             </div>
 
-            {/* Request read-back chips */}
-            {(origin || s.draft.need) && s.phase !== "idle" && (
-              <div className="mt-4 flex flex-wrap justify-center gap-2 text-xs">
-                {s.draft.need && <Chip>{NEED_SHORT[s.draft.need][L]}{s.draft.needDetail ? `: ${s.draft.needDetail}` : ""}</Chip>}
-                {origin && <Chip>📍 {origin.label}</Chip>}
-                {s.locating && <Chip>📍 …</Chip>}
-                {s.draft.condition && <Chip>{s.draft.condition}</Chip>}
-                {s.draft.patientAge && <Chip>{s.draft.patientAge} {L === "hi" ? "साल" : L === "kn" ? "ವರ್ಷ" : "yrs"}</Chip>}
-              </div>
-            )}
-
-            {/* Context actions */}
-            <div className="mt-4">
+            <div className="mt-5">
               {s.phase === "idle" && (
-                <div className="space-y-2">
-                  <button onClick={() => void c.runDemo()} className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#0f1b2d] px-4 py-3 text-white shadow ring-1 ring-white/10 hover:bg-[#1b2a40]">
-                    <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15">▶</span>
+                <div className="space-y-2.5">
+                  <button onClick={() => void c.runDemo()} className="btn btn-ink w-full justify-start !px-4 !py-3">
+                    <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange text-[#1f2b4d]">
+                      <Play className="h-4 w-4" fill="currentColor" />
+                    </span>
                     <span className="text-left">
-                      <span className="block text-sm font-semibold">{UI.demoTitle[L]}</span>
-                      <span className="block text-xs text-white/70">{UI.demoSub[L]}</span>
+                      <span className="block">{UI.demoTitle[L]}</span>
+                      <span className="block text-xs font-normal opacity-75">{UI.demoSub[L]}</span>
                     </span>
                   </button>
-                  <button onClick={c.useMyLocation} className="w-full rounded-xl border border-brand px-4 py-2.5 text-sm font-semibold text-brand hover:bg-brand-soft">
-                    {UI.useLocation[L]}
+                  <button onClick={c.useMyLocation} className="btn btn-line w-full">
+                    <LocateFixed aria-hidden className="h-4 w-4" /> {UI.useLocation[L]}
                   </button>
-                  <p className="pt-2 text-center text-xs font-medium text-ink-soft">{UI.orSay[L]}</p>
-                  {EXAMPLES[L].map((e) => (
-                    <button key={e} onClick={() => c.submitText(e)} className="block w-full rounded-lg border border-line px-3 py-2 text-left text-sm hover:border-brand hover:bg-brand-soft">
-                      “{e}”
-                    </button>
-                  ))}
+                  <p className="pt-2 text-sm font-medium text-ink-3">{UI.orSay[L]}</p>
+                  <ul className="space-y-1.5">
+                    {EXAMPLES[L].map((e) => (
+                      <li key={e}>
+                        <button onClick={() => c.submitText(e)} className="w-full rounded-lg border border-rule px-3 py-2.5 text-left text-sm leading-snug transition-colors hover:border-ink">
+                          “{e}”
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
 
               {s.phase === "askArea" && (
-                <div>
-                  <p className="mb-2 text-center text-xs font-medium text-ink-soft">{UI.orAnyPlace[L]}</p>
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <button onClick={c.useMyLocation} className="rounded-full bg-brand px-3 py-1.5 text-sm font-semibold text-white">
-                      {UI.useLocation[L]}
-                    </button>
-                    {(s.areaButtons.length ? s.areaButtons : AREAS).map((a) => (
-                      <button key={a.id} onClick={() => c.pickArea(a.id)} className="rounded-full border border-brand px-3 py-1.5 text-sm font-medium text-brand hover:bg-brand-soft">
+                <div className={s.tapHint ? "rounded-xl ring-2 ring-orange ring-offset-4 ring-offset-paper" : ""}>
+                  <p className="mb-2 text-sm font-medium text-ink-3">{s.areaButtonsKind === "guess" ? UI.pickBest[L] : UI.pickArea[L]}</p>
+                  <div className={`grid gap-2 ${s.areaButtonsKind === "guess" ? "grid-cols-1" : "grid-cols-2"}`}>
+                    {(s.areaButtons.length ? s.areaButtons : []).map((a) => (
+                      <button key={a.id} onClick={() => c.pickArea(a.id)} className={`btn ${s.areaButtonsKind === "guess" ? "btn-ink" : "btn-line"} justify-start`}>
                         {a.name}
                       </button>
                     ))}
+                    <button onClick={c.useMyLocation} className="btn btn-line justify-start">
+                      <LocateFixed aria-hidden className="h-4 w-4" /> {UI.useLocation[L]}
+                    </button>
                   </div>
                 </div>
               )}
 
               {s.phase === "confirming" && (
-                <div className="flex items-center justify-center gap-3">
-                  {s.countdown > 0 && (
-                    <span className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-brand text-lg font-bold text-brand" aria-label={`${UI.startsIn[L]} ${s.countdown}`}>
-                      {s.countdown}
-                    </span>
-                  )}
-                  <button onClick={() => c.submitText("stop")} className="rounded-lg border border-bad px-4 py-2 text-sm font-semibold text-bad">{UI.stop[L]}</button>
-                  <button onClick={() => c.submitText("no")} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">{UI.changeArea[L]}</button>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {s.countdown > 0 && <Countdown n={s.countdown} label={UI.startsIn[L]} />}
+                  <button onClick={c.stopTap} className="btn btn-stop">{UI.stop[L]}</button>
+                  <button onClick={c.changeArea} className="btn btn-line">{UI.changeArea[L]}</button>
+                  <p className="w-full text-center text-sm text-ink-3">{UI.sayStop[L]}</p>
                 </div>
               )}
 
               {s.phase === "swarming" && (
-                <div className="flex items-center justify-between rounded-lg bg-call-soft px-3 py-2 text-sm">
-                  <span>
-                    <b>{fmt.replied(L, replied, calls.length)}</b> · <b className="text-ok">{fmt.beds(L, beds)}</b> · {elapsed}s
-                  </span>
-                  <button onClick={() => c.submitText("stop")} className="rounded-md bg-card px-3 py-1 font-semibold text-bad shadow-sm">{UI.stop[L]}</button>
+                <button onClick={c.stopTap} className="btn btn-stop w-full">
+                  {UI.stopAll[L]}
+                </button>
+              )}
+
+              {(s.phase === "summary" || s.phase === "holding" || s.phase === "done") && (
+                <div className={`space-y-2 ${s.tapHint ? "rounded-xl ring-2 ring-orange ring-offset-4 ring-offset-paper" : ""}`}>
+                  {s.question && (
+                    <div className="rounded-xl border border-ink p-3">
+                      <p className="font-semibold">
+                        {s.question === "callNext" && s.nextOption ? `${UI.call[L]} ${s.nextOption.place.name}?` : UI.wider[L] + "?"}
+                      </p>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <button onClick={() => c.command("YES")} className="btn btn-ink">{UI.yes[L]}</button>
+                        <button onClick={() => c.command("NO")} className="btn btn-line">{UI.no[L]}</button>
+                      </div>
+                    </div>
+                  )}
+                  {s.summary && s.summary.options.length > 0 && !s.question && s.phase !== "done" && (
+                    <button onClick={() => c.command("CALL_FIRST", 0)} disabled={s.phase === "holding"} className="btn btn-ink w-full">
+                      <Phone aria-hidden className="h-4 w-4" /> {UI.callKeep[L]}: {s.summary.options[0].place.short}
+                    </button>
+                  )}
+                  {!s.wide && s.summary && !s.question && (
+                    <button onClick={() => c.command("WIDER")} disabled={s.phase === "holding"} className="btn btn-line w-full">{UI.wider[L]}</button>
+                  )}
+                  {s.phase !== "holding" && <button onClick={c.reset} className="btn btn-line w-full">{UI.newSearch[L]}</button>}
                 </div>
-              )}
-
-              {(s.phase === "summary" || s.phase === "holding" || s.phase === "done") && s.summary && (
-                <Summary
-                  lang={L}
-                  options={s.summary.options}
-                  holdId={s.holdTarget?.placeId}
-                  holdResult={s.holdResult?.kept}
-                  holding={s.phase === "holding"}
-                  question={s.question}
-                  nextName={s.nextOption?.place.name}
-                  elapsed={elapsed}
-                  replied={s.summary.replied}
-                  total={s.summary.total}
-                  onCall={(i) => c.command(i === 0 ? "CALL_FIRST" : "CALL_NUMBER", i)}
-                  onDirections={(o) => c.showDirections(o)}
-                  onShare={() => c.command("SHARE")}
-                  onWider={() => c.command("WIDER")}
-                  onYes={() => c.command("YES")}
-                  onNo={() => c.command("NO")}
-                />
-              )}
-
-              {(s.phase === "done" || s.phase === "summary") && (
-                <button onClick={c.reset} className="mt-3 w-full rounded-lg border border-line py-2 text-sm font-medium hover:bg-paper">{UI.newSearch[L]}</button>
               )}
             </div>
 
-            <div className="mt-4 border-t border-line pt-3">
+            <div className="mt-5 border-t border-rule pt-4">
               {showType ? (
                 <form
                   onSubmit={(e) => {
@@ -204,154 +216,146 @@ export function Caller() {
                   }}
                   className="flex gap-2"
                 >
+                  <label className="sr-only" htmlFor="typed">{UI.typePlaceholder[L]}</label>
                   <input
+                    id="typed"
                     value={typed}
                     onChange={(e) => setTyped(e.target.value)}
                     placeholder={UI.typePlaceholder[L]}
-                    aria-label="Type instead of speaking"
-                    className="min-w-0 flex-1 rounded-lg border border-line bg-card px-3 py-2 text-sm focus:border-brand focus:outline-none"
+                    className="min-h-[44px] min-w-0 flex-1 rounded-[10px] border border-rule-2 bg-paper px-3 text-[0.9375rem] placeholder:text-ink-3 focus:border-ink focus:outline-none"
                   />
-                  <button className="rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white">{UI.send[L]}</button>
+                  <button className="btn btn-ink">{UI.send[L]}</button>
                 </form>
               ) : (
-                <button onClick={() => setShowType(true)} className="w-full text-center text-xs text-ink-soft underline">
+                <button onClick={() => setShowType(true)} className="w-full py-1 text-center text-sm text-ink-2 underline">
                   {UI.typeInstead[L]}
                 </button>
               )}
             </div>
           </div>
-
-          {s.phase === "idle" && <HowItWorks lang={L} />}
         </section>
 
-        {/* ---------- Swarm column ---------- */}
-        <section className="flex min-w-0 flex-col gap-4">
-          <div className="relative h-[240px] overflow-hidden rounded-2xl sm:h-[300px] border border-line shadow-sm lg:h-[380px]">
-            <SwarmMap origin={origin} calls={s.calls} order={s.order} highlightId={s.route?.placeId} route={s.route?.points} onPick={(id) => c.listenIn(id)} />
-            {calls.length > 0 && (
-              <div className="pointer-events-none absolute left-3 top-3 z-[500] rounded-lg bg-card/95 px-3 py-2 text-xs shadow">
-                <p className="font-semibold">
-                  {s.phase === "holding" && s.holdTarget
-                    ? fmt.holdingAt(L, s.holdTarget.place.name)
-                    : busy
-                      ? fmt.calling(L, calls.length)
-                      : fmt.called(L, calls.length)}
-                </p>
-                <p className="text-ink-soft">
-                  {fmt.replied(L, replied, calls.length)} · {fmt.bedsFound(L, beds)}{elapsed ? ` · ${elapsed}s` : ""}
-                </p>
-              </div>
-            )}
-          </div>
+        {/* ---------- The chart ---------- */}
+        <Chart
+          lang={L}
+          calls={s.calls}
+          order={s.order}
+          origin={origin}
+          summary={s.summary}
+          preparedAt={s.preparedAt}
+          wide={s.wide}
+          searching={s.phase === "swarming"}
+          engine={s.engine}
+          elapsed={elapsed}
+          holdId={s.holdTarget?.placeId}
+          holding={s.phase === "holding"}
+          holdKept={s.holdResult?.kept}
+          listeningInId={s.listeningInId}
+          onCall={c.callOption}
+          onDirections={c.showDirections}
+          onListen={c.listenIn}
+        />
 
-          {s.phase === "swarming" && !calls.length && (
-            <div className="rounded-2xl border border-line bg-card p-4 text-center text-sm text-ink-soft">
-              <span className="mr-2 inline-block h-3 w-3 animate-spin rounded-full border-2 border-brand border-t-transparent align-middle" />
-              {UI.finding[L]}
-            </div>
-          )}
-          {calls.length > 0 && s.source && (
-            <p className={`rounded-xl px-3 py-2 text-xs ${s.source === "osm" ? "bg-call-soft text-ink" : "bg-maybe-soft text-maybe"}`}>
-              {s.source === "osm" ? `🗺 ${UI.realBanner[L]}` : UI.demoBanner[L]}
-            </p>
-          )}
-          {calls.length > 0 ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {sortedCalls.map((call) => (
-                <HospitalCard key={call.placeId} lang={L} call={call} rank={rankOf.get(call.placeId)} listening={s.listeningInId === call.placeId} onListen={() => c.listenIn(call.placeId)} />
-              ))}
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-dashed border-line bg-card p-6 text-center text-sm text-ink-soft">
-              {UI.callsPlaceholder[L]}
-            </div>
-          )}
+        {/* ---------- Map ---------- */}
+        <section aria-label={UI.map[L]} className="relative h-[280px] overflow-hidden rounded-2xl border border-rule sm:h-[340px] lg:col-start-2 wide:col-start-3 wide:row-start-1 wide:h-auto wide:min-h-[560px]">
+          <SwarmMap origin={origin} calls={s.calls} order={s.order} summary={s.summary} wide={s.wide} highlightId={s.route?.placeId} route={s.route?.points} label={UI.map[L]} onPick={onPick} />
         </section>
       </main>
 
-      {s.panel === "directions" && s.panelPlaceId && panelPlace && <DirectionsPanel lang={L} place={panelPlace} route={s.route?.placeId === s.panelPlaceId} contact={s.summary?.options.find((o) => o.placeId === s.panelPlaceId)?.contact} onClose={c.closePanel} />}
-      {s.panel === "share" && s.summary && <SharePanel lang={L} options={s.summary.options} onClose={c.closePanel} />}
+      {panelPlace && (
+        <DirectionsPanel lang={L} place={panelPlace} km={panelCall?.distanceKm} eta={panelCall?.etaMin} contact={panelCall?.contact} route={s.route?.placeId === s.panelPlaceId} onClose={c.closePanel} />
+      )}
 
       {s.phase !== "idle" && (
-        <div className="fixed inset-x-0 bottom-0 z-[1500] border-t border-line bg-card/95 px-4 py-3 shadow-[0_-4px_16px_rgba(15,27,45,0.08)] backdrop-blur lg:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-[1500] border-t border-rule bg-paper/95 px-4 py-3 backdrop-blur lg:hidden">
           <div className="mx-auto flex max-w-xl items-center gap-3">
             <MicButton lang={L} size="md" micOn={s.micOn} speaking={s.speaking} onTap={c.micTap} disabled={s.error === "unsupported"} compact />
             <p className="line-clamp-2 min-w-0 flex-1 text-sm font-medium" aria-hidden>
-              {s.micOn && s.interim ? <span className="italic text-ink-soft">{s.interim}…</span> : s.appSaid}
+              {s.micOn && s.interim ? <span className="text-ink-2">{s.interim}…</span> : s.appSaid}
             </p>
-            {s.phase === "swarming" && (
-              <button onClick={() => c.submitText("stop")} className="shrink-0 rounded-lg border border-bad px-3 py-2 text-sm font-semibold text-bad">{UI.stop[L]}</button>
+            {(s.phase === "swarming" || s.phase === "confirming") && (
+              <button onClick={c.stopTap} className="btn btn-stop shrink-0">{UI.stop[L]}</button>
             )}
           </div>
         </div>
       )}
 
-      <footer className="px-4 pb-4 text-center text-xs text-ink-soft">
-        {UI.footer[L]}
-      </footer>
+      <footer className="mx-auto w-full max-w-[1440px] px-4 pb-6 text-sm leading-snug text-ink-3 sm:px-6">{UI.footer[L]}</footer>
     </div>
   );
 }
 
-function Chip({ children }: { children: React.ReactNode }) {
-  return <span className="rounded-full bg-brand-soft px-2.5 py-1 font-medium text-brand">{children}</span>;
+function Countdown({ n, label }: { n: number; label: string }) {
+  const r = 18;
+  const len = 2 * Math.PI * r;
+  return (
+    <span className="relative inline-flex h-12 w-12 items-center justify-center" role="timer" aria-label={`${label} ${n}`}>
+      <svg viewBox="0 0 44 44" className="countdown-ring absolute inset-0 -rotate-90" aria-hidden>
+        <circle className="track" cx="22" cy="22" r={r} fill="none" strokeWidth="4" />
+        <circle className="left" cx="22" cy="22" r={r} fill="none" strokeWidth="4" strokeLinecap="round" strokeDasharray={len} strokeDashoffset={len * (1 - n / 3)} />
+      </svg>
+      <span className="num text-lg font-bold">{n}</span>
+    </span>
+  );
 }
 
-function Header(p: { lang: Lang; onLang: (l: Lang) => void; testMode: boolean; onTest: () => void; interrupt: boolean; onInterrupt: () => void; sounds: boolean; onSounds: () => void; connected: boolean; desks: number }) {
+function Header({ lang, onLang }: { lang: Lang; onLang: (l: Lang) => void }) {
+  const { state: s, c } = useController();
   const [open, setOpen] = useState(false);
   const { canInstall, install } = useInstall();
   const { theme, toggle } = useTheme();
+  const mic = appliedProcessing();
   return (
-    <header className="sticky top-0 z-[1000] border-b border-line bg-card/90 backdrop-blur">
-      <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-3 px-4 py-3">
-        <a href="/" className="flex items-center gap-2">
-          <img src="/favicon.svg" alt="" className="h-8 w-8" />
-          <span>
-            <span className="block whitespace-nowrap font-bold leading-tight">Swarm Caller</span>
-            <span className="hidden text-xs text-ink-soft sm:block">{UI.tagline[p.lang]}</span>
+    <header className="sticky top-0 z-[1000] border-b border-rule bg-paper/95 backdrop-blur">
+      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        <a href="/" className="flex min-w-0 items-center gap-2.5 overflow-hidden" onClick={(e) => (e.preventDefault(), c.reset())}>
+          <Mark />
+          <span className="min-w-0">
+            <span className="block truncate text-[1.0625rem] font-bold leading-tight tracking-[-0.01em]">Swarm Caller</span>
+            <span className="hidden truncate text-xs text-ink-3 sm:block">{UI.tagline[lang]}</span>
           </span>
         </a>
-        <div className="flex items-center gap-2">
-          {canInstall && (
-            <button onClick={() => void install()} className="hidden rounded-lg bg-brand px-2.5 py-1.5 text-xs font-semibold text-white sm:block">
-              {UI.install[p.lang]}
-            </button>
-          )}
-          <div role="radiogroup" aria-label="Speech language" className="flex rounded-full border border-line p-0.5 text-xs font-semibold">
-            {(["en", "hi", "kn"] as Lang[]).map((l) => (
-              <button key={l} role="radio" aria-checked={p.lang === l} onClick={() => p.onLang(l)} className={`rounded-full px-2.5 py-1 ${p.lang === l ? "bg-brand text-white" : "text-ink-soft"}`}>
-                {l === "en" ? "EN" : l === "hi" ? "हिं" : "ಕ"}
-              </button>
-            ))}
-          </div>
-          <button
-            onClick={toggle}
-            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            title={theme === "dark" ? "Light mode" : "Dark mode"}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-line text-base"
-          >
-            {theme === "dark" ? "☀" : "☾"}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <LangTabs lang={lang} onLang={onLang} />
+          <button onClick={toggle} aria-label={theme === "dark" ? "Switch to day chart" : "Switch to night chart"} className="btn btn-line !hidden !h-10 !min-h-10 !w-10 !px-0 sm:!inline-flex">
+            {theme === "dark" ? <Sun aria-hidden className="h-4 w-4" /> : <Moon aria-hidden className="h-4 w-4" />}
           </button>
-          <span title={p.connected ? "Connected" : "Connecting…"} className={`h-2.5 w-2.5 rounded-full ${p.connected ? "bg-ok" : "bg-maybe"}`} />
           <div className="relative">
-            <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={UI.settings[p.lang]} className="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold">
-              ⚙︎<span className="hidden sm:inline"> {UI.settings[p.lang]}</span>
+            <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" aria-label={UI.settings[lang]} className="btn btn-line !h-10 !min-h-10 !px-2.5">
+              <SlidersHorizontal aria-hidden className="h-4 w-4" />
+              <span className="hidden sm:inline">{UI.settings[lang]}</span>
+              <span title={s.connected ? "Connected" : "Connecting…"} className={`h-2 w-2 rounded-full ${s.connected ? "bg-ok-solid" : "bg-maybe-solid"}`} />
             </button>
-            {open && (
-              <div className="absolute right-0 mt-2 w-72 space-y-3 rounded-xl border border-line bg-card p-4 text-sm shadow-lg">
-                <Toggle on={p.testMode} onClick={p.onTest} title="Test Mode" desc="Fixed random seed: every run gives the same calls. Busy lines retry after 8 s." />
-                <Toggle on={theme === "dark"} onClick={toggle} title={UI.theme[p.lang]} desc="Easier on the eyes at night. Remembered on this device." />
-                <Toggle on={p.sounds} onClick={p.onSounds} title="Sounds" desc="Dial tones while calling, and a chime when a bed is found." />
-                {canInstall && (
-                  <button onClick={() => void install()} className="w-full rounded-lg bg-brand px-3 py-2 text-xs font-semibold text-white">Install Swarm Caller as an app</button>
-                )}
-                <Toggle on={p.interrupt} onClick={p.onInterrupt} title="Interrupt by voice" desc="Start talking to cut the app off. Use earphones so it doesn't hear itself." />
-                <a href="/desk" target="_blank" rel="noreferrer" className="block rounded-lg bg-brand-soft px-3 py-2 text-xs font-semibold text-brand">
-                  Open a hospital desk ↗ <span className="font-normal">({p.desks} online)</span>
-                  <span className="block font-normal text-ink-soft">Answer the AI's call yourself, by voice, from any phone.</span>
-                </a>
-              </div>
-            )}
+            <Dropdown open={open} onClose={() => setOpen(false)} label={UI.settings[lang]}>
+              <Toggle on={s.testMode} onClick={c.toggleTestMode} title="Test Mode" desc="Fixed random seed: the same search gives the same calls every time." />
+              <Toggle on={s.interruptByVoice} onClick={c.toggleInterrupt} title="Interrupt by voice" desc="Start talking while the app speaks and it stops to listen." />
+              <Toggle on={s.sounds} onClick={c.toggleSounds} title="Sounds" desc="Dial tones while calling, a chime when a bed is found." />
+              <Toggle on={theme === "dark"} onClick={toggle} title={UI.theme[lang]} desc="Navy chart for night corridors. Remembered on this device." />
+              <div className="mx-2 my-2 border-t border-rule" />
+              <dl className="space-y-1 px-2 pb-1 text-xs text-ink-2">
+                <div className="flex justify-between gap-3">
+                  <dt>Speech to text</dt>
+                  <dd className="font-semibold">{s.config.sarvam ? "Sarvam AI" : "Browser"}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt>Receptionists</dt>
+                  <dd className="font-semibold">{s.config.gemini ? `Gemini${s.config.model ? ` (${s.config.model})` : ""}` : "Offline generator"}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt>Mic cleanup</dt>
+                  <dd className="font-semibold">
+                    {mic.noiseSuppression === undefined ? "On when the mic opens" : `noise ${mic.noiseSuppression ? "on" : "off"}, echo ${mic.echoCancellation ? "on" : "off"}`}
+                  </dd>
+                </div>
+              </dl>
+              {canInstall && (
+                <button onClick={() => void install()} className="btn btn-orange mt-2 w-full">Install Swarm Caller as an app</button>
+              )}
+              <a href="/desk" target="_blank" rel="noreferrer" className="mt-2 block rounded-lg border border-rule p-2.5 text-sm hover:border-ink">
+                <span className="font-semibold">Open a hospital desk</span> <span className="num text-xs text-ink-3">({s.desksOnline} online)</span>
+                <span className="block text-xs text-ink-3">Answer the AI's call yourself, by voice, from any phone.</span>
+              </a>
+            </Dropdown>
           </div>
         </div>
       </div>
@@ -359,32 +363,30 @@ function Header(p: { lang: Lang; onLang: (l: Lang) => void; testMode: boolean; o
   );
 }
 
-function Toggle({ on, onClick, title, desc }: { on: boolean; onClick: () => void; title: string; desc: string }) {
+/** The mark: a chart row with its status cell printed in orange. */
+function Mark() {
   return (
-    <button onClick={onClick} role="switch" aria-checked={on} className="flex w-full items-start gap-3 text-left">
-      <span className={`mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition ${on ? "bg-brand" : "bg-line"}`}>
-        <span className={`h-4 w-4 rounded-full bg-white shadow transition ${on ? "translate-x-4" : ""}`} />
-      </span>
-      <span>
-        <span className="block font-semibold">{title}</span>
-        <span className="block text-xs text-ink-soft">{desc}</span>
-      </span>
-    </button>
+    <svg viewBox="0 0 32 32" className="h-8 w-8 shrink-0" aria-hidden>
+      <rect width="32" height="32" rx="8" fill="#1f2b4d" />
+      <rect x="6" y="9" width="12" height="3" rx="1.5" fill="#ffffff" />
+      <rect x="6" y="15" width="9" height="3" rx="1.5" fill="#ffffff" opacity="0.7" />
+      <rect x="6" y="21" width="11" height="3" rx="1.5" fill="#ffffff" opacity="0.45" />
+      <rect x="21" y="8" width="6" height="5" rx="1.5" fill="#f7941d" />
+    </svg>
   );
 }
-
 
 function ErrorBar({ error, lang }: { error: NonNullable<ReturnType<typeof useController>["state"]["error"]>; lang: Lang }) {
   const msg: Record<typeof error, Record<Lang, string>> = {
     unsupported: {
-      en: "Voice input needs Chrome or Edge. You can still type below.",
-      hi: "आवाज़ के लिए Chrome या Edge चाहिए। आप नीचे टाइप कर सकते हैं।",
-      kn: "ಧ್ವನಿಗೆ Chrome ಅಥವಾ Edge ಬೇಕು. ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಬಹುದು.",
+      en: "Voice input needs Chrome or Edge here. You can still type, or watch the guided demo.",
+      hi: "आवाज़ के लिए Chrome या Edge चाहिए। आप टाइप कर सकते हैं या डेमो देख सकते हैं।",
+      kn: "ಧ್ವನಿಗೆ Chrome ಅಥವಾ Edge ಬೇಕು. ಟೈಪ್ ಮಾಡಬಹುದು ಅಥವಾ ಡೆಮೊ ನೋಡಬಹುದು.",
     },
     "mic-blocked": {
-      en: "Microphone is blocked. Allow it in the address bar, or type below.",
-      hi: "माइक बंद है। एड्रेस बार में अनुमति दें, या नीचे टाइप करें।",
-      kn: "ಮೈಕ್ ನಿರ್ಬಂಧಿಸಲಾಗಿದೆ. ಅಡ್ರೆಸ್ ಬಾರ್‌ನಲ್ಲಿ ಅನುಮತಿಸಿ, ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+      en: "The microphone is blocked. Allow it from the address bar, or type below.",
+      hi: "माइक बंद है। एड्रेस बार से अनुमति दें, या नीचे टाइप करें।",
+      kn: "ಮೈಕ್ ನಿರ್ಬಂಧಿಸಲಾಗಿದೆ. ಅಡ್ರೆಸ್ ಬಾರ್‌ನಿಂದ ಅನುಮತಿಸಿ, ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.",
     },
     network: {
       en: "Speech recognition lost its connection. Tap the mic to try again, or type below.",
@@ -397,187 +399,46 @@ function ErrorBar({ error, lang }: { error: NonNullable<ReturnType<typeof useCon
       kn: "ಸರ್ವರ್ ತಲುಪಲಾಗುತ್ತಿಲ್ಲ. ಕೆಲವು ಸೆಕೆಂಡು ಕಾದು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
     },
   };
-  return <div className="bg-maybe-soft px-4 py-2 text-center text-sm font-medium text-maybe">{msg[error][lang]}</div>;
+  return <div className="border-b border-maybe-solid/40 bg-maybe-cell px-4 py-2.5 text-center text-sm font-medium text-maybe">{msg[error][lang]}</div>;
 }
 
-function Summary(p: {
-  lang: Lang;
-  options: RankedOption[];
-  holdId?: string;
-  holdResult?: boolean | null;
-  holding: boolean;
-  question?: "wider" | "callNext";
-  nextName?: string;
-  elapsed: number;
-  replied: number;
-  total: number;
-  onCall: (i: number) => void;
-  onDirections: (o: RankedOption) => void;
-  onShare: () => void;
-  onWider: () => void;
-  onYes: () => void;
-  onNo: () => void;
-}) {
-  const L = p.lang;
-  return (
-    <div className="space-y-2">
-      <p className="text-xs text-ink-soft">{fmt.answered(L, p.replied, p.total, p.elapsed)}</p>
-      {p.options.length === 0 && <p className="rounded-lg bg-full-soft p-3 text-sm">{UI.noBedsNear[L]}</p>}
-      {p.options.map((o, i) => {
-        const h = o.place;
-        const ui = STATUS_UI[o.status];
-        const isHold = p.holdId === o.placeId;
-        return (
-          <div key={o.placeId} className={`rounded-xl border p-3 ${o.status === "AVAILABLE" ? "border-ok bg-ok-soft/40" : "border-line"}`}>
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="font-semibold">
-                  {i + 1}. {h.name}
-                </p>
-                <p className="text-xs text-ink-soft">
-                  {h.area} · {fmt.kmMin(L, o.distanceKm, o.etaMin)}
-                </p>
-                <p className="mt-1 text-sm">
-                  {o.status === "AVAILABLE"
-                    ? `${UI.bedFree[L]}${o.contact ? ` ${UI.askFor[L]} ${o.contact}` : ""}`
-                    : L === "en"
-                      ? (o.note ?? `May have it ${o.timeHint ?? "later"}`)
-                      : UI.mayLater[L]}
-                </p>
-              </div>
-              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ui.cls}`}>{STATUS_LABEL[o.status][L]}</span>
-            </div>
-            {isHold && (
-              <p className={`mt-2 text-sm font-semibold ${p.holding ? "text-call" : p.holdResult ? "text-ok" : "text-bad"}`}>
-                {p.holding ? UI.holdingNow[L] : p.holdResult ? UI.held[L] : p.holdResult === false ? UI.taken[L] : UI.unconfirmed[L]}
-              </p>
-            )}
-            <div className="mt-2 flex gap-2">
-              <button disabled={p.holding} onClick={() => p.onCall(i)} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
-                {o.status === "AVAILABLE" ? UI.holdBed[L] : UI.callAgain[L]}
-              </button>
-              {h.phone && (
-                <a href={`tel:${h.phone.replace(/[^+\d]/g, "")}`} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">
-                  📞 {h.phone}
-                </a>
-              )}
-              <button onClick={() => p.onDirections(o)} className="rounded-md border border-line px-3 py-1.5 text-xs font-semibold">
-                {UI.directions[L]}
-              </button>
-            </div>
-          </div>
-        );
-      })}
-      {p.question && (
-        <div className="rounded-xl border border-brand bg-brand-soft p-3 text-sm">
-          <p className="font-semibold">{p.question === "callNext" && p.nextName ? fmt.callQ(L, p.nextName) : UI.widerQ[L]}</p>
-          <div className="mt-2 flex gap-2">
-            <button onClick={p.onYes} className="rounded-md bg-brand px-4 py-1.5 font-semibold text-white">
-              {UI.yes[L]}
-            </button>
-            <button onClick={p.onNo} className="rounded-md border border-line bg-card px-4 py-1.5 font-semibold">
-              {UI.no[L]}
-            </button>
-          </div>
-        </div>
-      )}
-      <div className="flex gap-2">
-        <button onClick={p.onWider} className="flex-1 rounded-lg border border-line py-2 text-xs font-semibold">
-          {UI.wider[L]}
-        </button>
-        <button onClick={p.onShare} className="flex-1 rounded-lg border border-line py-2 text-xs font-semibold">
-          {UI.share[L]}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function DirectionsPanel({ lang, place, route, contact, onClose }: { lang: Lang; place: Place; route: boolean; contact?: string; onClose: () => void }) {
-  const title = { en: `Directions to ${place.name}`, hi: `${place.name} का रास्ता`, kn: `${place.name} ಗೆ ದಾರಿ` }[lang];
-  return (
-    <Modal onClose={onClose} title={title}>
-      <p className="text-sm text-ink-soft">
-        {place.area}
-        {contact ? ` · ${UI.askFor[lang]} ${contact}` : ""}
-      </p>
-      {route && <p className="mt-1 text-xs text-ink-soft">🛣 The road route is drawn on the map.</p>}
-      <a href={directionsUrl(place.lat, place.lng)} target="_blank" rel="noreferrer" className="mt-4 block rounded-lg bg-brand py-3 text-center font-semibold text-white">
-        Google Maps ↗
-      </a>
-      {place.phone && (
-        <a href={`tel:${place.phone.replace(/[^+\d]/g, "")}`} className="mt-2 block rounded-lg border border-line py-3 text-center font-semibold">
-          📞 {place.phone}
-        </a>
-      )}
-      <p className="mt-2 text-xs text-ink-soft">{place.real ? "Real place from OpenStreetMap. Its answer in this prototype was simulated, so call before going." : "Demo place."}</p>
-    </Modal>
-  );
-}
-
-function SharePanel({ lang, options, onClose }: { lang: Lang; options: RankedOption[]; onClose: () => void }) {
-  const text =
-    "Swarm Caller search (prototype, answers simulated):\n" +
-    options
-      .map((o, i) => {
-        const h = o.place;
-        return `${i + 1}. ${h.name}, ${h.area} (${o.distanceKm} km, ~${o.etaMin} min): ${o.status === "AVAILABLE" ? `available${o.contact ? `, ask for ${o.contact}` : ""}` : (o.note ?? `maybe ${o.timeHint ?? "later"}`)}${h.phone ? `, phone ${h.phone}` : ""}`;
-      })
-      .join("\n");
-  return (
-    <Modal onClose={onClose} title={UI.share[lang]}>
-      <pre className="whitespace-pre-wrap rounded-lg bg-paper p-3 text-xs">{text}</pre>
-      <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="mt-4 block rounded-lg bg-[#1f9d55] py-3 text-center font-semibold text-white">
-        WhatsApp ↗
-      </a>
-    </Modal>
-  );
-}
-
-function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
+function DirectionsPanel({ lang, place, km, eta, contact, route, onClose }: { lang: Lang; place: Place; km?: number; eta?: number; contact?: string; route: boolean; onClose: () => void }) {
+  const [open, setOpen] = useState(false);
   useEffect(() => {
+    const id = requestAnimationFrame(() => setOpen(true));
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
+    return () => {
+      cancelAnimationFrame(id);
+      window.removeEventListener("keydown", k);
+    };
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-[2000] flex items-end justify-center bg-black/50 p-4 sm:items-center" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="fade-in w-full max-w-md rounded-2xl border border-line bg-card p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-x-0 bottom-0 z-[2000] flex justify-center p-3 sm:bottom-4 lg:justify-end lg:pr-8">
+      <div role="dialog" aria-label={`${UI.directionsTitle[lang]} ${place.name}`} className="t-panel-slide w-full max-w-md rounded-2xl border border-ink bg-paper p-5 shadow-[0_24px_48px_-20px_rgba(31,43,77,0.55)]" data-open={String(open)}>
         <div className="flex items-start justify-between gap-3">
-          <h2 className="text-lg font-bold">{title}</h2>
-          <button onClick={onClose} aria-label="Close" className="rounded-md px-2 text-xl leading-none text-ink-soft hover:bg-paper">
-            ×
+          <div>
+            <p className="text-sm text-ink-3">{UI.directionsTitle[lang]}</p>
+            <h2 className="text-xl font-semibold leading-tight">{place.name}</h2>
+            <p className="mt-1 text-sm text-ink-2">
+              {place.area}
+              {km !== undefined && <span className="num"> · {fmt.km(km)} km · {eta} {UI.minutes[lang]}</span>}
+            </p>
+            {contact && (
+              <p className="mt-1 text-sm font-semibold text-ok">
+                {UI.askFor[lang]} {contact}
+              </p>
+            )}
+          </div>
+          <button onClick={onClose} aria-label={UI.close[lang]} className="btn btn-line !h-10 !min-h-10 !w-10 !px-0">
+            <X aria-hidden className="h-4 w-4" />
           </button>
         </div>
-        <div className="mt-2">{children}</div>
-      </div>
-    </div>
-  );
-}
-
-function HowItWorks({ lang }: { lang: Lang }) {
-  const steps = [
-    ["1", UI.how1[lang], UI.how1d[lang]],
-    ["2", UI.how2[lang], UI.how2d[lang]],
-    ["3", UI.how3[lang], UI.how3d[lang]],
-  ];
-  return (
-    <div className="rounded-2xl border border-line bg-card p-5 shadow-sm">
-      <h2 className="text-sm font-bold">{UI.howTitle[lang]}</h2>
-      <ol className="mt-3 space-y-3">
-        {steps.map(([n, t, d]) => (
-          <li key={n} className="flex gap-3">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">{n}</span>
-            <span>
-              <span className="block text-sm font-semibold">{t}</span>
-              <span className="block text-xs text-ink-soft">{d}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
-      <div className="mt-4 rounded-xl bg-ok-soft/60 p-3">
-        <p className="text-xs font-bold text-ok">{UI.testedTitle[lang]}</p>
-        <p className="mt-1 text-xs text-ink">{UI.testedBody[lang]}</p>
+        {route && <p className="mt-3 text-sm text-ink-2">{UI.routeDrawn[lang]}</p>}
+        <a href={directionsUrl(place.lat, place.lng)} target="_blank" rel="noreferrer" className="btn btn-ink mt-4 w-full">
+          <Navigation aria-hidden className="h-4 w-4" /> {UI.openMaps[lang]}
+        </a>
+        <p className="mt-2 text-xs text-ink-3">{UI.demoPlace[lang]}</p>
       </div>
     </div>
   );

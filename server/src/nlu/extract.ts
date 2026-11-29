@@ -2,19 +2,17 @@ import { AREAS, type Area, type Lang, type NeedKind } from "@swarm/shared";
 import { guessAreas, similarity } from "./fuzzy";
 import { toLatin } from "./translit";
 
-export type Command = "STOP" | "CALL_FIRST" | "CALL_NUMBER" | "DIRECTIONS" | "WIDER" | "SHARE" | "YES" | "NO" | "REPEAT";
+export type Command = "STOP" | "CALL_FIRST" | "CALL_NUMBER" | "DIRECTIONS" | "WIDER" | "YES" | "NO" | "REPEAT";
 
 export interface Understanding {
   need?: NeedKind;
-  /** Blood group or medicine name. */
-  needDetail?: string;
-  /** A known area matched by fuzzy spelling ("Vaitfield" -> Whitefield). */
+  /** One of the eight areas, matched by fuzzy spelling ("Vaitfield" -> Whitefield). */
   areaId?: string;
-  /** Free-text place to look up on the map ("Malleshwaram 8th cross", "Manyata Tech Park"). */
-  placeText?: string;
+  /** A place was named but it is not one of the eight areas (e.g. "Malleshwaram"). */
+  unknownPlace?: string;
   /** "near me", "mere paas", "nanna hattira": use the phone's location. */
   nearMe: boolean;
-  /** Area mentioned but negated, e.g. "not Whitefield, Marathahalli" */
+  /** Area mentioned but negated, e.g. "not Whitefield, Marathahalli". */
   rejectedAreaId?: string;
   condition?: string;
   patientAge?: number;
@@ -23,14 +21,15 @@ export interface Understanding {
   /** For "call the second one" */
   optionIndex?: number;
   lang: Lang;
-  /** True if the speech recogniser was unsure and nothing solid was found. */
+  /** Speech-to-text confidence was below 0.6: never guess. */
   lowConfidence: boolean;
+  /** Top area guesses, for tap buttons. */
   areaGuesses: { id: string; name: string }[];
-  source: "rules" | "llm";
+  source: "rules" | "llm+rules";
 }
 
-const HINDI_WORDS = ["hai", "nahi", "chahiye", "mujhe", "mere", "pitaji", "papa", "jaldi", "abhi", "haan", "kahan", "aur", "ke", "ka", "ki", "paas", "ruko", "pehla", "saal", "behosh", "saans", "bhai", "maa", "bachcha"];
-const KANNADA_WORDS = ["beku", "nanna", "appa", "amma", "illa", "ide", "haudu", "hattira", "bega", "eega", "beda", "modalane", "varsha", "maguvige", "usiru", "prajne", "nillisi", "daari", "doora", "aagide", "maadi", "swalpa"];
+const HINDI_WORDS = ["hai", "nahi", "chahiye", "mujhe", "mere", "pitaji", "papa", "jaldi", "abhi", "haan", "kahan", "aur", "ke", "ka", "ki", "paas", "ruko", "pehla", "saal", "behosh", "saans", "bhai", "maa", "bachcha", "kijiye", "boliye", "rakh", "hoon", "raha", "wala", "liye", "kya", "ji"];
+const KANNADA_WORDS = ["beku", "nanna", "appa", "amma", "illa", "ide", "haudu", "hattira", "bega", "eega", "beda", "modalane", "varsha", "maguvige", "usiru", "prajne", "nillisi", "daari", "doora", "aagide", "maadi", "swalpa", "banni", "heli", "sari", "ideya", "maadteeni", "idaare", "avarannu"];
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s?]/gu, " ").replace(/\s+/g, " ").trim();
 const has = (t: string, re: RegExp) => re.test(t);
@@ -51,7 +50,7 @@ interface Mention {
 }
 
 /** Area mentions with their word position, best match per area. */
-function findMentions(text: string): Mention[] {
+export function findMentions(text: string): Mention[] {
   const words = norm(text).replace(/\?/g, "").split(" ").filter(Boolean);
   const best = new Map<string, Mention>();
   for (let size = 1; size <= 3; size++) {
@@ -73,96 +72,49 @@ function findMentions(text: string): Mention[] {
   return [...best.values()].sort((a, b) => a.index - b.index);
 }
 
-const MEDICINES: [RegExp, string][] = [
-  [/\b(epi ?pen|adrenaline|adrenalin|epinephrine)\b/, "adrenaline (EpiPen)"],
-  [/\b(anti ?venom|antivenin|anti snake venom|asv)\b/, "snake antivenom"],
-  [/\b(anti ?rabies|rabies vaccine|rabies injection)\b/, "rabies vaccine"],
-  [/\b(insulin)\b/, "insulin"],
-  [/\b(naloxone|narcan)\b/, "naloxone"],
-  [/\b(atropine)\b/, "atropine"],
-  [/\b(salbutamol|asthalin|inhaler|nebuli[sz]er)\b/, "salbutamol inhaler"],
-  [/\b(remdesivir)\b/, "remdesivir"],
-  [/\b(tetanus|tt injection)\b/, "tetanus injection"],
-  [/\b(thrombolytic|tenecteplase|alteplase)\b/, "tenecteplase"],
-];
-
-const BLOOD_GROUP = /\b(ab|a|b|o)\s*(\+|-|\bpositive\b|\bnegative\b|\bpos\b|\bneg\b|\bplus\b|\bminus\b)\s*(ve\b)?/i;
-
-function bloodGroupOf(raw: string): string | undefined {
-  const m = raw.toLowerCase().match(BLOOD_GROUP);
-  if (!m) return undefined;
-  const sign = /\+|pos|plus/.test(m[2]) ? "positive" : "negative";
-  return `${m[1].toUpperCase()} ${sign}`;
-}
-
-/** What is needed: a bed type, oxygen, blood (with group) or a medicine (with name). */
-function needOf(t: string, raw: string): { need?: NeedKind; detail?: string } {
-  if (has(t, /\b(nicu|n i c u|newborn|new born|neonatal|premature|navjaat|maguvige|kandamma)\b/)) return { need: "NICU" };
-  if (has(t, /\b(ventilator|venti|vent|breathing machine|life support)\b/)) return { need: "ICU_VENTILATOR" };
-  if (has(t, /\b(icu|i c u|intensive|critical care|ccu|iccu)\b/)) return { need: "ICU" };
-  for (const [re, name] of MEDICINES) if (re.test(t)) return { need: "MEDICINE", detail: name };
-  if (has(t, /\b(blood|khoon|khun|rakt|rakta|platelets?|donor)\b/) || BLOOD_GROUP.test(raw.toLowerCase())) {
-    if (has(t, /\b(blood|khoon|khun|rakt|rakta|platelets?|donor)\b/)) return { need: "BLOOD", detail: bloodGroupOf(raw) };
-  }
-  if (has(t, /\b(oxygen|o2|oksijan|cylinder|concentrator|silendar)\b/)) return { need: "OXYGEN" };
-  if (has(t, /\b(medicine|medicines|tablet|tablets|injection|dawa|dawai|davai|aushadhi|aushadha|drug)\b/)) return { need: "MEDICINE" };
-  if (has(t, /\b(emergency room|emergency bed|casualty|er bed|trauma|emergency ward|emarjensi)\b/)) return { need: "ER" };
-  if (has(t, /\b(bed|admit|admission|hospital)\b/)) return { need: "ER" };
-  return {};
+/** Bed type from the words. Only the brief's three: NICU, ICU with ventilator, ICU. */
+export function needOf(t: string): NeedKind | undefined {
+  if (has(t, /\b(nicu|n i c u|newborn|new born|neonatal|premature|navjaat|maguvige|kandamma|baby icu)\b/)) return "NICU";
+  if (has(t, /\b(ventilator|venti|vent|breathing machine|life support)\b/)) return "ICU_VENTILATOR";
+  if (has(t, /\b(icu|i c u|intensive|critical care|ccu|iccu)\b/)) return "ICU";
+  return undefined;
 }
 
 const NEAR_ME = /\b(near me|nearby|near by|around me|my location|current location|where i am|mere paas|mere pass|mere aas paas|aas paas|yahan|nanna hattira|illi hattira|hattiradalli|nearest)\b/;
 
 const STOP_WORDS = new Set(
-  "a an the my our me i we us please urgent urgently now right asap quickly fast immediately need needs want looking for find get bed beds icu nicu ventilator oxygen cylinder blood medicine hospital hospitals pharmacy area place mujhe hume humein chahiye chahie jaldi abhi koi ek bed beku nanage bega eega yaava any some is are be there here road".split(" "),
+  "a an the my our me i we us please urgent urgently now right asap quickly fast immediately need needs want looking for find get bed beds icu nicu ventilator hospital hospitals area place mujhe hume humein chahiye chahie jaldi abhi koi ek bed beku nanage bega eega yaava any some is are be there here road with".split(" "),
 );
 
 function cleanPlace(p: string): string | undefined {
-  const words = p
-    .replace(/[^\p{L}\p{N}\s.'&-]/gu, " ")
-    .split(/\s+/)
-    .filter(Boolean);
+  const words = p.replace(/[^\p{L}\p{N}\s.'&-]/gu, " ").split(/\s+/).filter(Boolean);
   while (words.length && STOP_WORDS.has(words[0].toLowerCase())) words.shift();
   while (words.length && STOP_WORDS.has(words[words.length - 1].toLowerCase())) words.pop();
   const out = words.join(" ").trim();
   return out.length >= 3 && !/^\d+$/.test(out) ? out : undefined;
 }
 
-/** The place the user mentioned, in their words, for the map lookup. */
+/** A place the user named (used only to say "I don't have that area"). */
 function placePhraseOf(text: string): string | undefined {
   const t = text.replace(/\s+/g, " ");
-  // Corrections: "not Whitefield, Malleshwaram" / "no, Malleshwaram"
-  const corr = t.match(/^(?:no|not|nahi|nahin|illa|wrong|galat)\b[^,]*,\s*(.+)$/i) ?? t.match(/^.+?\b(?:nahi|nahin|illa|alla|beda)\s*,\s*(.+)$/i);
-  if (corr) return cleanPlace(corr[1]);
-  // English: "near X", "in X", "at X", "around X"
-  const en = t.match(/\b(?:near|in|at|around|close to|next to|opposite|beside|from)\s+(.{3,50}?)(?=[,.;!?]|\s+(?:my|for|please|urgently|right now|now|asap|and|he|she|we|i|it|because|with)\b|$)/i);
-  if (en) {
-    const c = cleanPlace(en[1]);
-    if (c) return c;
-  }
-  // Hindi: "X ke paas", "X mein"; Kannada: "X hattira", "X alli"
-  const local = t.match(/((?:\S+\s+){0,3}?\S+)\s+(?:ke paas|ke pas|ke najdik|ke nazdik|ke aas paas|mein|me|hattira|hattiradalli|alli|nalli|bali)\b/i);
-  if (local) {
-    const c = cleanPlace(local[1]);
-    if (c) return c;
-  }
-  // A short reply that is just a place name ("Malleshwaram", "BTM Layout 2nd stage")
-  if (t.split(" ").length <= 5) return cleanPlace(t);
+  const en = t.match(/\b(?:near|in|at|around|close to|next to|from)\s+(.{3,40}?)(?=[,.;!?]|\s+(?:my|for|please|urgently|right now|now|asap|and|he|she|we|i|it|because|with)\b|$)/i);
+  if (en) return cleanPlace(en[1]);
+  const local = t.match(/((?:\S+\s+){0,2}?\S+)\s+(?:ke paas|ke pas|ke najdik|ke nazdik|mein|hattira|hattiradalli|alli|nalli)\b/i);
+  if (local) return cleanPlace(local[1]);
   return undefined;
 }
 
-function conditionOf(t: string): string | undefined {
+/** Short English phrase the calling agent can say ("A heart patient is on the way"). */
+export function conditionOf(t: string): string | undefined {
   const map: [RegExp, string][] = [
-    [/heart attack|cardiac|chest pain|dil ka daura|heart/, "heart patient"],
+    [/heart attack|cardiac|chest pain|dil ka daura|heart|hrudaya/, "heart patient"],
     [/stroke|paralysis|lakwa/, "stroke patient"],
     [/snake|saanp|haavu/, "snake bite patient"],
-    [/allerg|anaphyla|bee sting/, "patient with a severe allergic reaction"],
     [/accident|injur|fracture|head injury|bleeding/, "accident patient"],
     [/dengue|platelet/, "dengue patient"],
-    [/breath|asthma|saans|usiru/, "patient with breathing trouble"],
+    [/breath|asthma|saans|usiru|covid|corona|pneumonia/, "patient with breathing trouble"],
     [/burn/, "burns patient"],
-    [/premature|newborn|baby|infant|maguvige/, "newborn baby"],
-    [/covid|corona/, "COVID patient"],
+    [/premature|newborn|new born|baby|infant|maguvige|navjaat/, "newborn baby"],
     [/fever|bukhar|jwara/, "patient with high fever"],
     [/delivery|pregnan/, "pregnant patient"],
   ];
@@ -171,37 +123,32 @@ function conditionOf(t: string): string | undefined {
 }
 
 function commandOf(t: string): { command?: Command; optionIndex?: number } {
-  // Includes romanised Hindi/Kannada and the output of transliterated native script.
   if (has(t, /^(stop|cancel|ruko|roko|ruk jao|band karo|bas karo|nillisi|nillisu|beda|wait stop)\b|\b(stop|cancel) (it|calls|calling|everything|search)\b|^stop$/)) return { command: "STOP" };
   const ord: [RegExp, number][] = [
     [/\b(first|1st|top|number one|pehla|pehle|pahala|pahla|pahale|pahle|modalane\w*|modala\w*)\b/, 0],
     [/\b(second|2nd|number two|doosra|dusra|dusara|dusare|eradane\w*)\b/, 1],
     [/\b(third|3rd|number three|teesra|tisara|tisare|moorane\w*|murane\w*)\b/, 2],
   ];
-  if (has(t, /\b(call|book|phone|contact|reserve|hold|go with|choose|select|lagao|karo|kijie|maadi|kare)\b/)) {
+  if (has(t, /\b(call|book|phone|contact|reserve|hold|keep|go with|choose|select|lagao|karo|kijie|maadi|kare)\b/)) {
     for (const [re, i] of ord) if (re.test(t)) return { command: i === 0 ? "CALL_FIRST" : "CALL_NUMBER", optionIndex: i };
   }
-  if (has(t, /\b(direction|directions|route|map|navigate|how to go|rasta|raasta|rasta dikhao|daari|location)\b/)) return { command: "DIRECTIONS" };
+  if (has(t, /\b(direction|directions|route|map|navigate|how to go|rasta|raasta|rasta dikhao|daari)\b/)) return { command: "DIRECTIONS" };
   if (has(t, /\b(bigger|wider|more hospitals|further|farther|far away|expand|all hospitals|zyada|aur door|doora|whole city|bare ilake|bade ilake|bada ilaka|dodda|doddadu)\b/)) return { command: "WIDER" };
-  if (has(t, /\b(share|whatsapp|send it|send this|forward|bhejo|kalisi)\b/)) return { command: "SHARE" };
-  if (has(t, /\b(repeat|again|say that again|phir se|fir se|matte heli|matte|what did you say)\b/)) return { command: "REPEAT" };
-  if (has(t, /^(yes|yeah|yep|yup|haan|han|ha|haudu|ok|okay|sure|please|go ahead|do it|correct|right|theek hai|thik hai|ji haan|sari)\b/)) return { command: "YES" };
+  if (has(t, /\b(repeat|say that again|phir se|fir se|matte heli|what did you say)\b/)) return { command: "REPEAT" };
+  if (has(t, /^(yes|yeah|yep|yup|haan|han|ha|haudu|ok|okay|sure|go ahead|do it|correct|right|theek hai|thik hai|ji haan|sari)\b/)) return { command: "YES" };
   if (has(t, /^(no|nope|nahi|nahin|illa|beda|wrong|galat|not that)\b/)) return { command: "NO" };
   return {};
 }
 
-function areaGuessList(text: string, areaId: string | undefined, solid: boolean) {
+function guessList(text: string, areaId?: string) {
   const guesses = guessAreas(text, 3);
-  if (areaId) {
-    const matched = AREAS.find((a) => a.id === areaId)!;
-    return [matched, ...guesses.filter((g) => g.id !== areaId)].slice(0, 3).map((a) => ({ id: a.id, name: a.name }));
-  }
-  return solid || text.trim() ? guesses.map((a) => ({ id: a.id, name: a.name })) : [];
+  const first = areaId ? AREAS.find((a) => a.id === areaId) : undefined;
+  return (first ? [first, ...guesses.filter((g) => g.id !== areaId)] : guesses).slice(0, 3).map((a) => ({ id: a.id, name: a.name }));
 }
 
 export function understandRules(rawText: string, sttConfidence = 1): Understanding {
   const lang = detectLang(rawText);
-  // Hindi / Kannada speech arrives in native script: convert to Latin for the rules.
+  // Hindi / Kannada speech can arrive in native script: convert to Latin for the rules.
   const text = toLatin(rawText);
   const t = norm(text);
   const mentions = findMentions(text);
@@ -221,28 +168,27 @@ export function understandRules(rawText: string, sttConfidence = 1): Understandi
       areaId = mentions.reduce((a, b) => (b.score > a.score ? b : a)).area.id;
     }
   } else if (mentions.length === 1) {
-    areaId = mentions[0].area.id;
+    const m = mentions[0];
+    const words = t.split(" ");
+    const before = words.slice(Math.max(0, m.index - 2), m.index).join(" ");
+    const after = words.slice(m.index + 1, m.index + 3).join(" ");
+    // "not Whitefield" alone: rejected, no new area yet
+    if (/\b(not|no|wrong|galat)\b/.test(before) || /^(nahi|nahin|illa|alla|beda)\b/.test(after)) rejectedAreaId = m.area.id;
+    else areaId = m.area.id;
   }
 
   const ageMatch = t.match(/\b(\d{1,3})\s*(years?|yrs?|year old|saal|varsha|age)\b/) ?? t.match(/\bage\s*(\d{1,3})\b/);
-  const emergency = has(t, /not breathing|stopped breathing|no pulse|unconscious|not responding|collapsed|fainted|saans nahi|behosh|usiru illa|prajne illa|heartbeat stopped/);
+  const emergency = has(t, /not breathing|stopped breathing|no pulse|unconscious|not responding|collapsed|fainted|saans nahi|saans nahin|behosh|usiru illa|prajne illa|heartbeat stopped|no heartbeat/);
   const { command, optionIndex } = commandOf(t);
-  const { need, detail } = needOf(t, text);
   const nearMe = NEAR_ME.test(t) && !areaId;
-  const placeText = nearMe || (command && command !== "NO") ? undefined : placePhraseOf(text);
-  // "not Whitefield, Malleshwaram": the known area was the one being rejected.
-  const isCorrection = /^(no|not|nahi|nahin|illa|wrong|galat)\b|\b(nahi|nahin|illa|alla|beda)\s*,/i.test(text.trim());
-  if (isCorrection && areaId && placeText && !findMentions(placeText).some((m) => m.area.id === areaId)) {
-    rejectedAreaId = areaId;
-    areaId = undefined;
-  }
+  const named = !areaId && !nearMe && !command ? placePhraseOf(text) : undefined;
+  const unknownPlace = named && !findMentions(named).length ? named : undefined;
+  const lowConfidence = sttConfidence > 0 && sttConfidence < 0.6 && command !== "STOP";
 
-  const somethingSolid = Boolean(areaId || need || command || emergency || placeText);
   return {
-    need,
-    needDetail: detail,
+    need: needOf(t),
     areaId,
-    placeText,
+    unknownPlace,
     nearMe,
     rejectedAreaId,
     condition: conditionOf(t),
@@ -251,8 +197,13 @@ export function understandRules(rawText: string, sttConfidence = 1): Understandi
     command,
     optionIndex,
     lang,
-    lowConfidence: sttConfidence > 0 && sttConfidence < 0.6 && !command,
-    areaGuesses: areaGuessList(text, areaId, somethingSolid),
+    lowConfidence,
+    areaGuesses: guessList(text, areaId),
     source: "rules",
   };
+}
+
+/** Best rules match score for an area in the text (1 = the exact name). */
+export function areaScore(text: string, areaId: string): number {
+  return findMentions(toLatin(text)).find((m) => m.area.id === areaId)?.score ?? 0;
 }

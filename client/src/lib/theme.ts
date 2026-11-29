@@ -23,7 +23,7 @@ export function useTheme() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0d141f" : "#0b6e6e");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#111a2e" : "#1f2b4d");
   }, [theme]);
 
   // Keep following the device while the user hasn't chosen.

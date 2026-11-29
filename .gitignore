@@ -6,3 +6,9 @@ dist/
 .DS_Store
 .claude/
 dev.log
+
+# local caches (Test Mode LLM replays, Taste Skill gate state)
+server/.cache/
+.taste-skill/
+client/.taste-skill/
+.playwright-cli/

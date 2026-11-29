@@ -1,37 +1,41 @@
+import { getMic, micLevel } from "./mic";
+
 // Barge-in: while the app is talking, notice when the user starts speaking and stop talking.
-// Uses the mic's volume level (Web Audio). Best with earphones, so the app doesn't hear itself.
+// It reads the shared mic, which has echo cancellation on, and first measures how much of the app's
+// own voice still leaks in (speakers, no earphones), so only a voice clearly louder than that counts.
 
-let ctx: AudioContext | null = null;
-let stream: MediaStream | null = null;
 let raf = 0;
+let active = false;
 
-export async function startBargeIn(onVoice: () => void, threshold = 0.07) {
+export async function startBargeIn(onVoice: () => void) {
   stopBargeIn();
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
-    });
+    await getMic();
   } catch {
     return;
   }
-  ctx = new AudioContext();
-  const src = ctx.createMediaStreamSource(stream);
-  const analyser = ctx.createAnalyser();
-  analyser.fftSize = 1024;
-  src.connect(analyser);
-  const buf = new Float32Array(analyser.fftSize);
+  active = true;
+  const startedAt = performance.now();
+  let baseline = 0;
+  let samples = 0;
   let loudFrames = 0;
   const tick = () => {
-    analyser.getFloatTimeDomainData(buf);
-    let sum = 0;
-    for (const x of buf) sum += x * x;
-    const rms = Math.sqrt(sum / buf.length);
-    loudFrames = rms > threshold ? loudFrames + 1 : Math.max(0, loudFrames - 1);
-    // ~250 ms of sustained voice
-    if (loudFrames > 15) {
-      stopBargeIn();
-      onVoice();
-      return;
+    if (!active) return;
+    const lvl = micLevel();
+    const t = performance.now() - startedAt;
+    if (t < 450) {
+      // calibrate on the first moments of the app's own speech
+      baseline = (baseline * samples + lvl) / (samples + 1);
+      samples++;
+    } else {
+      const threshold = Math.max(0.06, baseline * 2.4);
+      loudFrames = lvl > threshold ? loudFrames + 1 : Math.max(0, loudFrames - 1);
+      // ~250 ms of sustained voice above the app's own echo
+      if (loudFrames > 15) {
+        stopBargeIn();
+        onVoice();
+        return;
+      }
     }
     raf = requestAnimationFrame(tick);
   };
@@ -39,9 +43,6 @@ export async function startBargeIn(onVoice: () => void, threshold = 0.07) {
 }
 
 export function stopBargeIn() {
+  active = false;
   cancelAnimationFrame(raf);
-  stream?.getTracks().forEach((t) => t.stop());
-  ctx?.close().catch(() => {});
-  ctx = null;
-  stream = null;
 }

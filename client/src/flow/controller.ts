@@ -5,11 +5,12 @@ import {
   type CallState,
   type ClientToServer,
   type Lang,
-  type LocateResult,
   type NeedKind,
   type Origin,
   type RankedOption,
+  type ServerConfig,
   type ServerToClient,
+  type SwarmEngine,
   type SwarmSummary,
   type TranscriptLine,
 } from "@swarm/shared";
@@ -17,22 +18,23 @@ import { listenOnce, stopListening, sttSupported } from "../voice/stt";
 import { cancelSpeech, speak, speakPhrase, isSpeaking } from "../voice/tts";
 import { startBargeIn, stopBargeIn } from "../voice/bargeIn";
 import { playChime, playDialBurst, playTick, setSoundsEnabled } from "../voice/sounds";
+import { getConfig } from "../lib/config";
 import { SAY, join, shown, summaryPhrase, type Phrase } from "../lib/phrases";
 
 export type Phase = "idle" | "listening" | "askArea" | "confirming" | "swarming" | "summary" | "holding" | "done";
 type Ctx = "request" | "area" | "confirm" | "command" | "yesno" | "swarm";
 
+/** What the server understood from one utterance (mirrors server/src/nlu/extract.ts). */
 export interface Understanding {
   need?: NeedKind;
-  needDetail?: string;
   areaId?: string;
-  placeText?: string;
+  unknownPlace?: string;
   nearMe: boolean;
   rejectedAreaId?: string;
   condition?: string;
   patientAge?: number;
   emergency: boolean;
-  command?: "STOP" | "CALL_FIRST" | "CALL_NUMBER" | "DIRECTIONS" | "WIDER" | "SHARE" | "YES" | "NO" | "REPEAT";
+  command?: "STOP" | "CALL_FIRST" | "CALL_NUMBER" | "DIRECTIONS" | "WIDER" | "YES" | "NO" | "REPEAT";
   optionIndex?: number;
   lang: Lang;
   lowConfidence: boolean;
@@ -41,7 +43,6 @@ export interface Understanding {
 
 export interface Draft {
   need?: NeedKind;
-  needDetail?: string;
   origin?: Origin;
   condition?: string;
   patientAge?: number;
@@ -51,34 +52,35 @@ export interface UIState {
   phase: Phase;
   micOn: boolean;
   speaking: boolean;
-  /** Looking up a place name or GPS position. */
   locating: boolean;
   interim: string;
   userSaid: string;
   appSaid: string;
-  /** Recogniser language chosen by the user. */
+  /** Interface language chosen with EN / हिं / ಕ. */
   chipLang: Lang;
-  /** Language the app replies in. */
+  /** Language the app replies in: the one the user mostly used. */
   lang: Lang;
   draft: Draft;
+  /** Tap buttons for the area step; "guess" = top-3 guesses after a noisy answer. */
   areaButtons: { id: string; name: string }[];
+  areaButtonsKind: "all" | "guess";
   emergency: boolean;
   countdown: number;
   swarmId?: string;
-  /** Where the called places came from: real OpenStreetMap data or built-in demo places. */
-  source?: "osm" | "demo";
+  engine?: SwarmEngine;
   calls: Record<string, CallState>;
   order: string[];
   summary?: SwarmSummary;
+  preparedAt?: number;
   holdTarget?: RankedOption;
-  holdResult?: { kept: boolean | null; transcript: TranscriptLine[] };
-  /** Road route (lat, lng points) to the place being shown. */
+  holdResult?: { kept: boolean | null };
   route?: { placeId: string; points: [number, number][] };
-  panel?: "directions" | "share";
   panelPlaceId?: string;
   question?: "wider" | "callNext";
   nextOption?: RankedOption;
   error?: "mic-blocked" | "unsupported" | "network" | "server";
+  /** Silence twice: point at the tap buttons. */
+  tapHint: boolean;
   testMode: boolean;
   interruptByVoice: boolean;
   wide: boolean;
@@ -88,6 +90,9 @@ export interface UIState {
   sounds: boolean;
   /** Guided demo: scripted request, no microphone needed, auto "call the first one". */
   demo: boolean;
+  config: ServerConfig;
+  /** How the last utterance was transcribed. */
+  heardVia?: "sarvam" | "browser" | "typed";
 }
 
 const initial = (): UIState => ({
@@ -102,23 +107,33 @@ const initial = (): UIState => ({
   lang: "en",
   draft: {},
   areaButtons: [],
+  areaButtonsKind: "all",
   emergency: false,
   countdown: 0,
   calls: {},
   order: [],
+  tapHint: false,
   testMode: false,
-  interruptByVoice: false,
+  interruptByVoice: true,
   wide: false,
   desksOnline: 0,
   connected: false,
   sounds: true,
   demo: false,
+  config: { sarvam: false, gemini: false },
   error: sttSupported ? undefined : "unsupported",
 });
 
-export const DEMO_REQUEST = "I need an ICU bed with a ventilator near Malleshwaram, my father had a heart attack";
+/** The brief's own example request. */
+export const DEMO_REQUEST = "I need an ICU bed with a ventilator near Whitefield, my father had a heart attack";
+/** Test Mode seed: from Whitefield it plays the brief's example (Sunrise has a bed, Lakeview maybe later). */
+export const TEST_SEED = 20262995;
 
+const ALL_AREAS = AREAS.map((a) => ({ id: a.id, name: a.name }));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const HI_WORDS = /\b(hai|nahi|haan|ji|kijiye|boliye|abhi|ghante|chahiye|kya|aap|hoon|raha|wala|liye|theek|rakh)\b/i;
+const KN_WORDS = /\b(ide|illa|haudu|banni|heli|sari|beku|eega|ideya|maadi|swalpa|idaare|avarannu|nimisha|aamele)\b/i;
+const lineLang = (text: string): Lang => (/[ಀ-೿]/.test(text) || (KN_WORDS.exec(text)?.length ?? 0) > 0 ? "kn" : /[ऀ-ॿ]/.test(text) || HI_WORDS.test(text) ? "hi" : "en");
 
 function getPosition(): Promise<{ lat: number; lng: number } | null> {
   return new Promise((resolve) => {
@@ -137,25 +152,32 @@ export class Controller {
   private socket: Socket<ServerToClient, ClientToServer>;
   private token = 0;
   private silenceCount = 0;
-  private holdWaiter?: (r: { kept: boolean | null; transcript: TranscriptLine[] }) => void;
+  private holdWaiter?: (r: { kept: boolean | null; note?: string; transcript: TranscriptLine[] }) => void;
   private countdownTimer?: number;
   private lastPhrase?: Phrase;
+  private lastCtx: Ctx = "request";
 
   constructor() {
     this.socket = io({ transports: ["websocket", "polling"] });
+    void getConfig().then((config) => this.set({ config }));
     this.socket.on("connect", () => this.set({ connected: true }));
     this.socket.on("disconnect", () => this.set({ connected: false }));
     this.socket.on("desks:online", ({ count }) => this.set({ desksOnline: count }));
-    this.socket.on("swarm:started", ({ swarmId, calls, source }) => {
+    this.socket.on("swarm:started", ({ swarmId, calls, engine }) => {
       const map: Record<string, CallState> = {};
       for (const c of calls) map[c.placeId] = c;
-      this.set({ swarmId, source, calls: map, order: calls.map((c) => c.placeId) });
+      this.set({ swarmId, engine, calls: map, order: calls.map((c) => c.placeId) });
       playDialBurst();
     });
-    this.socket.on("swarm:failed", () => {
+    this.socket.on("swarm:failed", ({ reason }) => {
       if (this.state.phase !== "swarming") return;
-      this.set({ phase: "askArea", areaButtons: AREAS.map((a) => ({ id: a.id, name: a.name })) });
-      void this.say(SAY.noPlaces).then(() => this.listen("area"));
+      if (reason === "busy") {
+        this.set({ phase: "done" });
+        void this.say(SAY.busy);
+        return;
+      }
+      this.set({ phase: "summary", question: "wider", summary: { swarmId: "", options: [], replied: 0, total: 0, timedOut: false } });
+      void this.say(SAY.noPlaces).then(() => this.listen("yesno"));
     });
     this.socket.on("call:update", ({ swarmId, call }) => {
       if (swarmId !== this.state.swarmId) return;
@@ -189,14 +211,31 @@ export class Controller {
   }
 
   // ---------- voice primitives ----------
-  /** Show the phrase in the user's language and speak it (native voice if the device has one). */
-  private async say(ph: Phrase, opts: { slow?: boolean } = {}) {
+  /**
+   * Show the phrase and speak it in the user's language. The mic stops while the app talks (so it
+   * never hears itself), and barge-in listens for the user cutting in. Returns true if interrupted.
+   */
+  private async say(ph: Phrase, opts: { slow?: boolean } = {}): Promise<boolean> {
     this.lastPhrase = ph;
-    this.set({ appSaid: shown(ph, this.state.lang), speaking: true });
-    if (this.state.interruptByVoice) void startBargeIn(() => cancelSpeech());
-    await speakPhrase(ph, this.state.lang, { rate: opts.slow ? 0.85 : 1.02 });
+    stopListening();
+    this.set({ appSaid: shown(ph, this.state.lang), speaking: true, micOn: false });
+    let interrupted = false;
+    if (this.state.interruptByVoice && !this.noMic()) {
+      void startBargeIn(() => {
+        interrupted = true;
+        cancelSpeech();
+      });
+    }
+    await speakPhrase(ph, this.state.lang, { rate: opts.slow ? 0.85 : 1 });
     stopBargeIn();
     this.set({ speaking: false });
+    return interrupted;
+  }
+
+  /** After a closing line: if the user talked over it, listen to what they said. */
+  private async sayLast(ph: Phrase) {
+    const interrupted = await this.say(ph);
+    if (interrupted) return this.listen(this.ctxForPhase());
   }
 
   private noMic() {
@@ -212,6 +251,7 @@ export class Controller {
 
   private async listen(ctx: Ctx, silenceMs = 8000): Promise<void> {
     const t = this.token;
+    this.lastCtx = ctx;
     if (this.noMic()) return this.noMicFallback(ctx, silenceMs, t);
     this.set({ micOn: true, interim: "" });
     try {
@@ -220,8 +260,8 @@ export class Controller {
       this.set({ micOn: false });
       if (!r) return this.onSilence(ctx);
       this.silenceCount = 0;
-      this.set({ userSaid: r.text, interim: "" });
-      await this.handle(r.text, r.confidence, ctx);
+      this.set({ userSaid: r.text, interim: "", heardVia: r.via, tapHint: false });
+      await this.handle(r.text, r.confidence, ctx, r.lang);
     } catch (e) {
       this.set({ micOn: false });
       const msg = (e as Error).message;
@@ -245,7 +285,11 @@ export class Controller {
   // ---------- public actions (buttons, mic) ----------
   micTap = () => {
     if (isSpeaking()) {
-      cancelSpeech(); // tap while the app talks = interrupt
+      // tap while the app talks = interrupt, then listen
+      cancelSpeech();
+      stopBargeIn();
+      this.set({ speaking: false });
+      void this.listen(this.ctxForPhase());
       return;
     }
     if (this.state.micOn) {
@@ -253,9 +297,8 @@ export class Controller {
       this.set({ micOn: false });
       return;
     }
-    const ctx = this.ctxForPhase();
     if (this.state.phase === "idle" || this.state.phase === "done") this.set({ phase: "listening" });
-    void this.listen(ctx);
+    void this.listen(this.ctxForPhase());
   };
 
   /** Typed input runs the exact same flow as speech. */
@@ -263,21 +306,21 @@ export class Controller {
     if (!text.trim()) return;
     stopListening();
     cancelSpeech();
-    this.set({ userSaid: text, micOn: false });
+    this.set({ userSaid: text, micOn: false, heardVia: "typed", tapHint: false });
     if (this.state.phase === "idle" || this.state.phase === "done") this.set({ phase: "listening" });
     void this.handle(text, 1, this.ctxForPhase());
   };
 
   /**
-   * Guided demo for judges: no microphone needed. A second voice "speaks" the request
-   * (with live captions), Test Mode runs a repeatable search, then it reserves the best option.
+   * Guided demo for judges: no microphone needed. A second voice "speaks" the brief's example request
+   * (with live captions), Test Mode runs a repeatable search, then it keeps the best bed.
    */
   runDemo = async () => {
     this.reset();
     this.set({ demo: true, testMode: true, phase: "listening", lang: "en" });
     const t = this.token;
     const words = DEMO_REQUEST.split(" ");
-    const said = speak(DEMO_REQUEST, { variant: 1, pitch: 1.15, rate: 1.05 });
+    const said = speak(DEMO_REQUEST, { role: "desk", lang: "en" });
     for (let i = 1; i <= words.length; i++) {
       if (t !== this.token) return;
       this.set({ micOn: true, interim: words.slice(0, i).join(" ") });
@@ -285,7 +328,7 @@ export class Controller {
     }
     await said;
     if (t !== this.token) return;
-    this.set({ micOn: false, interim: "", userSaid: DEMO_REQUEST });
+    this.set({ micOn: false, interim: "", userSaid: DEMO_REQUEST, heardVia: "typed" });
     await this.handle(DEMO_REQUEST, 0.93, "request");
   };
 
@@ -299,7 +342,7 @@ export class Controller {
     cancelSpeech();
     const a = areaById(areaId);
     if (!a) return;
-    this.set({ draft: { ...this.state.draft, origin: { lat: a.lat, lng: a.lng, label: a.name } }, areaButtons: [] });
+    this.set({ draft: { ...this.state.draft, origin: { lat: a.lat, lng: a.lng, label: a.name, areaId: a.id } }, areaButtons: [], tapHint: false });
     void this.confirm();
   };
 
@@ -316,14 +359,36 @@ export class Controller {
     void this.runCommand({ command: cmd, optionIndex });
   };
 
+  /** Call a specific option (a row's Call button). */
+  callOption = (o: RankedOption) => {
+    stopListening();
+    cancelSpeech();
+    void this.hold(o);
+  };
+
+  stopTap = () => {
+    stopListening();
+    cancelSpeech();
+    void this.stopSwarm(this.state.phase === "swarming" ? "swarm" : "confirm");
+  };
+
+  changeArea = () => {
+    stopListening();
+    cancelSpeech();
+    clearInterval(this.countdownTimer);
+    this.token++;
+    this.set({ phase: "askArea", countdown: 0, areaButtons: ALL_AREAS, areaButtonsKind: "all" });
+    void this.say(SAY.whatChange).then(() => this.listen("area"));
+  };
+
   setChipLang = (l: Lang) => this.set({ chipLang: l, lang: l, appSaid: this.lastPhrase ? shown(this.lastPhrase, l) : "" });
   toggleTestMode = () => this.set({ testMode: !this.state.testMode });
   toggleInterrupt = () => this.set({ interruptByVoice: !this.state.interruptByVoice });
-  closePanel = () => this.set({ panel: undefined });
+  closePanel = () => this.set({ panelPlaceId: undefined });
   dismissEmergency = () => this.set({ emergency: false });
 
-  showDirections = (o: RankedOption) => {
-    this.set({ panel: "directions", panelPlaceId: o.placeId });
+  showDirections = (o: { placeId: string; place: RankedOption["place"] }) => {
+    this.set({ panelPlaceId: o.placeId });
     void this.fetchRoute(o);
   };
 
@@ -331,15 +396,26 @@ export class Controller {
     this.token++;
     stopListening();
     cancelSpeech();
+    stopBargeIn();
     clearInterval(this.countdownTimer);
     if (this.state.swarmId && this.state.phase === "swarming") this.socket.emit("swarm:stop", { swarmId: this.state.swarmId });
     const s = this.state;
-    const keep = { chipLang: s.chipLang, lang: s.chipLang, testMode: s.testMode, interruptByVoice: s.interruptByVoice, desksOnline: s.desksOnline, connected: s.connected, sounds: s.sounds };
+    const keep = {
+      chipLang: s.chipLang,
+      lang: s.chipLang,
+      testMode: s.testMode,
+      interruptByVoice: s.interruptByVoice,
+      desksOnline: s.desksOnline,
+      connected: s.connected,
+      sounds: s.sounds,
+      config: s.config,
+      error: s.error === "server" || s.error === "network" ? undefined : s.error,
+    };
     this.state = { ...initial(), ...keep };
     this.listeners.forEach((l) => l());
   };
 
-  /** Hear one call read aloud, with two different voices. */
+  /** Hear one call read aloud: the calling agent and the front desk in two different voices. */
   listenIn = async (placeId: string) => {
     if (this.state.listeningInId === placeId) {
       cancelSpeech();
@@ -352,7 +428,7 @@ export class Controller {
     for (const line of this.state.calls[placeId]?.transcript ?? []) {
       if (this.state.listeningInId !== placeId) return;
       if (line.speaker === "system") continue;
-      await speak(line.text, { variant: line.speaker === "hospital" ? 1 : 0, pitch: line.speaker === "hospital" ? 1.25 : 0.95, rate: 1.05 });
+      await speak(line.text.replace(/…/g, ", "), { role: line.speaker === "hospital" ? "desk" : "agent", lang: lineLang(line.text) });
     }
     if (this.state.listeningInId === placeId) this.set({ listeningInId: undefined });
   };
@@ -378,118 +454,157 @@ export class Controller {
     if (ctx === "confirm") return this.startSwarm(); // nobody objected within 3 seconds
     if (ctx === "swarm") return; // quiet during calls is fine
     this.silenceCount++;
-    const prompt = ctx === "area" ? SAY.whichArea : ctx === "command" ? SAY.nextPrompt : ctx === "yesno" ? null : SAY.hint;
+    // 8 seconds of silence: repeat once, slowly. Then tap buttons.
     if (this.silenceCount === 1) {
-      await this.say(join(SAY.repeatSlow, prompt ?? this.lastPhrase ?? SAY.hint), { slow: true });
+      const prompt = ctx === "area" ? SAY.whichArea : ctx === "command" ? SAY.nextPrompt : ctx === "yesno" ? (this.lastPhrase ?? SAY.hint) : SAY.hint;
+      await this.say(join(SAY.repeatSlow, prompt), { slow: true });
       return this.listen(ctx);
     }
     this.silenceCount = 0;
-    if (ctx === "area" && !this.state.areaButtons.length) this.set({ areaButtons: AREAS.map((a) => ({ id: a.id, name: a.name })) });
+    if (ctx === "request" || ctx === "area") this.set({ phase: "askArea", areaButtons: ALL_AREAS, areaButtonsKind: "all" });
+    this.set({ tapHint: true });
     await this.say(SAY.tapInstead);
   }
 
-  private async handle(text: string, confidence: number, ctx: Ctx): Promise<void> {
-    const u = await this.post<Understanding>("/api/understand", { text, confidence });
+  private async handle(text: string, confidence: number, ctx: Ctx, heardLang?: Lang): Promise<void> {
+    const u = await this.post<Understanding>("/api/understand", { text, confidence, ctx });
     if (!u) return;
-    if (u.lang !== "en") this.set({ lang: u.lang });
+    // Reply in the language the user mostly used (a one-word answer doesn't switch it).
+    const lang = heardLang && heardLang !== "en" ? heardLang : u.lang;
+    if (text.trim().split(/\s+/).length >= 3 || lang !== "en") this.set({ lang });
+
     if (u.emergency && !this.state.emergency) {
       this.set({ emergency: true });
       await this.say(SAY.emergency);
     }
     if (u.command === "STOP" && (ctx === "swarm" || ctx === "confirm")) return this.stopSwarm(ctx);
 
-    const saysPlace = Boolean(u.areaId || u.placeText || u.nearMe);
+    // Below 0.6 confidence: never guess.
+    if (u.lowConfidence) {
+      if (ctx === "swarm") return;
+      if (ctx === "command" || ctx === "yesno") {
+        await this.say(SAY.noisyCommand);
+        return this.listen(ctx);
+      }
+      clearInterval(this.countdownTimer);
+      this.token++;
+      this.set({ phase: "askArea", countdown: 0, areaButtons: u.areaGuesses.length ? u.areaGuesses.slice(0, 3) : ALL_AREAS, areaButtonsKind: u.areaGuesses.length ? "guess" : "all" });
+      await this.say(SAY.noisy);
+      return this.listen("area");
+    }
+
+    const d = this.state.draft;
     switch (ctx) {
       case "request":
       case "area":
         return this.takeRequest(u);
       case "confirm":
         clearInterval(this.countdownTimer);
-        if (u.command === "NO" && !saysPlace) {
-          this.set({ phase: "askArea", countdown: 0 });
+        if ((u.command === "NO" || u.rejectedAreaId) && !u.areaId && !u.nearMe) {
+          this.token++;
+          this.set({ phase: "askArea", countdown: 0, areaButtons: ALL_AREAS.filter((a) => a.id !== u.rejectedAreaId), areaButtonsKind: "all" });
           await this.say(SAY.whatChange);
           return this.listen("area");
         }
-        if (saysPlace || u.need) return this.takeRequest(u);
+        if (u.areaId || u.nearMe || u.unknownPlace || (u.need && u.need !== d.need)) return this.takeRequest(u);
         return this.startSwarm();
-      case "swarm":
-        if (saysPlace || u.need) {
-          // A correction mid-search: stop and search again.
+      case "swarm": {
+        // Only a real correction restarts the search: a new area or a different bed type.
+        const newArea = u.areaId && u.areaId !== d.origin?.areaId;
+        const newNeed = u.need && u.need !== d.need;
+        if (newArea || newNeed) {
           this.socket.emit("swarm:stop", { swarmId: this.state.swarmId! });
+          this.token++;
           return this.takeRequest(u);
         }
         return;
+      }
       case "command":
       case "yesno":
-        if (!u.command && (saysPlace || u.need)) return this.takeRequest(u);
+        if (!u.command && (u.areaId || u.need || u.nearMe)) return this.takeRequest(u);
         return this.runCommand(u);
     }
   }
 
   private async takeRequest(u: Understanding): Promise<void> {
     const d = this.state.draft;
-    const needChanged = u.need && u.need !== d.need;
     this.set({
-      draft: {
-        need: u.need ?? d.need,
-        needDetail: needChanged ? u.needDetail : (u.needDetail ?? d.needDetail),
-        origin: d.origin,
-        condition: u.condition ?? d.condition,
-        patientAge: u.patientAge ?? d.patientAge,
-      },
+      draft: { need: u.need ?? d.need, origin: d.origin, condition: u.condition ?? d.condition, patientAge: u.patientAge ?? d.patientAge },
+      question: undefined,
     });
-    if (u.lowConfidence && !u.placeText && !u.areaId) {
-      this.set({ phase: "askArea", areaButtons: u.areaGuesses.slice(0, 3) });
-      await this.say(SAY.noisy);
+    if (u.areaId || u.nearMe) return this.locateAndConfirm(u);
+    if (u.unknownPlace) {
+      // Not one of the eight areas: show the area list.
+      this.token++;
+      this.set({ phase: "askArea", areaButtons: ALL_AREAS, areaButtonsKind: "all" });
+      await this.say(SAY.unknownArea(u.unknownPlace));
       return this.listen("area");
     }
-    if (u.areaId || u.placeText || u.nearMe) return this.locateAndConfirm(u);
     if (this.state.draft.origin && !u.rejectedAreaId) return this.confirm();
-    this.set({ phase: "askArea", areaButtons: [] });
+    this.token++;
+    this.set({
+      phase: "askArea",
+      draft: { ...this.state.draft, origin: u.rejectedAreaId ? undefined : this.state.draft.origin },
+      areaButtons: ALL_AREAS.filter((a) => a.id !== u.rejectedAreaId),
+      areaButtonsKind: "all",
+    });
     await this.say(SAY.whichArea);
     return this.listen("area");
   }
 
-  /** Turn "near me" / a known area / any place name into map coordinates, then confirm. */
-  private async locateAndConfirm(u: Pick<Understanding, "areaId" | "placeText" | "nearMe">): Promise<void> {
+  /** A known area or the phone's GPS position becomes the search point, then confirm. */
+  private async locateAndConfirm(u: Pick<Understanding, "areaId" | "nearMe">): Promise<void> {
     const t = ++this.token;
-    this.set({ locating: true });
     let body: Record<string, unknown>;
-    if (u.nearMe) {
+    if (u.areaId) body = { areaId: u.areaId };
+    else {
+      this.set({ locating: true });
       void this.say(SAY.locating);
       const pos = await getPosition();
+      if (t !== this.token) return;
       if (!pos) {
-        this.set({ locating: false, phase: "askArea", areaButtons: [] });
+        this.set({ locating: false, phase: "askArea", areaButtons: ALL_AREAS, areaButtonsKind: "all" });
         await this.say(SAY.locationOff);
         return this.listen("area");
       }
       body = pos;
-    } else if (u.areaId) {
-      body = { areaId: u.areaId };
-    } else {
-      void this.say(SAY.finding(u.placeText!));
-      body = { text: u.placeText };
     }
-    const r = await this.post<LocateResult>("/api/locate", body);
+    const r = await this.post<{ origin: Origin | null }>("/api/locate", body);
     if (t !== this.token) return;
     this.set({ locating: false });
     if (!r?.origin) {
-      this.set({ phase: "askArea", areaButtons: r?.suggestions ?? [] });
-      await this.say(SAY.notFound(u.placeText ?? ""));
+      this.set({ phase: "askArea", areaButtons: ALL_AREAS, areaButtonsKind: "all" });
+      await this.say(SAY.pickArea);
       return this.listen("area");
     }
     this.set({ draft: { ...this.state.draft, origin: r.origin }, areaButtons: [] });
     return this.confirm();
   }
 
+  /** Read back bed type and area, then 3 seconds to say "stop" or correct it. */
   private async confirm(): Promise<void> {
     const t = ++this.token;
     const d = this.state.draft;
-    const need = d.need ?? "ER";
-    this.set({ phase: "confirming", draft: { ...d, need }, wide: false, swarmId: undefined, source: undefined, calls: {}, order: [], summary: undefined, holdResult: undefined, holdTarget: undefined, route: undefined, question: undefined });
-    await this.say(SAY.confirm(need, d.needDetail, d.origin!.label));
+    const need = d.need ?? "ICU";
+    this.set({
+      phase: "confirming",
+      draft: { ...d, need },
+      wide: false,
+      swarmId: undefined,
+      engine: undefined,
+      calls: {},
+      order: [],
+      summary: undefined,
+      preparedAt: undefined,
+      holdResult: undefined,
+      holdTarget: undefined,
+      route: undefined,
+      question: undefined,
+      tapHint: false,
+    });
+    const area = d.origin!.areaId ? (areaById(d.origin!.areaId)?.name ?? d.origin!.label) : d.origin!.label;
+    const interrupted = await this.say(SAY.confirm(need, area));
     if (t !== this.token) return;
-    // 3 seconds to say "stop" or correct it.
     this.set({ countdown: 3 });
     clearInterval(this.countdownTimer);
     this.countdownTimer = window.setInterval(() => {
@@ -497,7 +612,7 @@ export class Controller {
       this.set({ countdown: Math.max(0, c) });
       if (c <= 0) clearInterval(this.countdownTimer);
     }, 1000);
-    await this.listen("confirm", 3000);
+    await this.listen("confirm", interrupted ? 6000 : 3000);
   }
 
   private startSwarm(wide = false) {
@@ -505,21 +620,21 @@ export class Controller {
     clearInterval(this.countdownTimer);
     const d = this.state.draft;
     if (!d.origin) return;
-    this.set({ phase: "swarming", countdown: 0, wide, summary: undefined, question: undefined, route: undefined, calls: {}, order: [] });
+    this.token++;
+    this.set({ phase: "swarming", countdown: 0, wide, summary: undefined, preparedAt: undefined, question: undefined, route: undefined, calls: {}, order: [], engine: undefined, holdTarget: undefined, holdResult: undefined });
     this.socket.emit("swarm:start", {
-      need: d.need ?? "ER",
-      needDetail: d.needDetail,
+      need: d.need ?? "ICU",
       origin: d.origin,
       condition: d.condition,
       patientAge: d.patientAge,
       lang: this.state.lang,
       wide,
-      seed: this.state.testMode ? 20261130 : undefined,
+      seed: this.state.testMode ? TEST_SEED : undefined,
     });
     void this.swarmListenLoop();
   }
 
-  /** While calls run, keep listening for "stop" (pausing while the app speaks). */
+  /** While calls run, keep listening for "stop" or a correction (never while the app speaks). */
   private async swarmListenLoop() {
     const t = this.token;
     await sleep(1200);
@@ -538,15 +653,23 @@ export class Controller {
     this.token++;
     stopListening();
     this.set({ phase: "done", countdown: 0 });
-    await this.say(ctx === "swarm" ? SAY.stopped : SAY.cancelled);
+    await this.sayLast(ctx === "swarm" ? SAY.stopped : SAY.cancelled);
   }
 
   private optionSpeech(options: RankedOption[]) {
-    return options.map((o) => ({ name: o.place.name, area: o.place.area, km: o.distanceKm, min: o.etaMin, status: o.status, contact: o.contact, timeHint: o.timeHint, note: o.note }));
+    return options.map((o) => ({
+      short: o.place.short,
+      area: o.place.area,
+      km: o.distanceKm,
+      status: o.status,
+      contact: o.contact,
+      hours: Number(o.timeHint?.match(/\d+/)?.[0] ?? 0) || undefined,
+      note: o.note,
+    }));
   }
 
-  /** Real road route from the search point to a place, for the map. */
-  private async fetchRoute(o: RankedOption) {
+  /** Road route from the search point to a hospital, for the map. */
+  private async fetchRoute(o: { placeId: string; place: RankedOption["place"] }) {
     const from = this.state.draft.origin;
     if (!from || this.state.route?.placeId === o.placeId) return;
     try {
@@ -563,10 +686,12 @@ export class Controller {
     this.token++;
     stopListening();
     const wasStopped = this.state.phase !== "swarming";
-    this.set({ summary, phase: wasStopped ? this.state.phase : "summary" });
+    this.set({ summary, preparedAt: Date.now(), phase: wasStopped ? this.state.phase : "summary" });
     if (wasStopped) return;
+    const need = this.state.draft.need ?? "ICU";
     if (summary.options[0]) void this.fetchRoute(summary.options[0]);
-    await this.say(summaryPhrase(this.optionSpeech(summary.options)));
+    const spoken = summaryPhrase(this.optionSpeech(summary.options), need);
+    await this.say(summary.timedOut ? join(SAY.timedOut, spoken) : spoken);
     if (this.state.demo) {
       // Guided demo: act as if the user said "call the first one" (or "search a bigger area").
       const best = summary.options.find((o) => o.status === "AVAILABLE");
@@ -579,8 +704,8 @@ export class Controller {
       this.set({ question: "wider" });
       return this.listen("yesno");
     }
-    await this.say(SAY.nextPrompt);
-    return this.listen("command");
+    const interrupted = await this.say(SAY.nextPrompt);
+    return this.listen("command", interrupted ? 8000 : 8000);
   }
 
   private async runCommand(u: Pick<Understanding, "command" | "optionIndex">): Promise<void> {
@@ -611,13 +736,9 @@ export class Controller {
         await this.say(SAY.directions);
         return this.listen("command");
       }
-      case "SHARE":
-        this.set({ panel: "share" });
-        await this.say(SAY.sharing);
-        return;
       case "REPEAT":
         if (s.summary) {
-          await this.say(summaryPhrase(this.optionSpeech(s.summary.options)), { slow: true });
+          await this.say(summaryPhrase(this.optionSpeech(s.summary.options), s.draft.need ?? "ICU"), { slow: true });
           return this.listen("command");
         }
         return;
@@ -629,16 +750,17 @@ export class Controller {
 
   private async searchWider(): Promise<void> {
     this.set({ question: undefined, wide: true });
-    this.token++;
     this.startSwarm(true);
   }
 
+  /** "Call the first one": call that hospital again and ask them to keep the bed. */
   private async hold(option: RankedOption): Promise<void> {
-    const name = option.place.name;
+    const name = option.place.short;
+    this.token++;
     this.set({ phase: "holding", holdTarget: option, holdResult: undefined, question: undefined });
     void this.fetchRoute(option);
     await this.say(SAY.holding(name));
-    const result = await new Promise<{ kept: boolean | null; transcript: TranscriptLine[] }>((resolve) => {
+    const result = await new Promise<{ kept: boolean | null; note?: string; transcript: TranscriptLine[] }>((resolve) => {
       this.holdWaiter = resolve;
       this.socket.emit("hold:request", { swarmId: this.state.swarmId!, placeId: option.placeId });
       // Never hang: if nothing comes back, treat it as "couldn't confirm".
@@ -647,17 +769,18 @@ export class Controller {
     this.holdWaiter = undefined;
     const fresh = this.state.calls[option.placeId];
     if (fresh) this.set({ calls: { ...this.state.calls, [option.placeId]: { ...fresh, transcript: [...fresh.transcript, ...result.transcript] } } });
-    this.set({ holdResult: { kept: result.kept, transcript: result.transcript } });
+    this.set({ holdResult: { kept: result.kept } });
     if (result.kept) {
-      this.set({ phase: "done", panel: "directions", panelPlaceId: option.placeId, demo: false });
-      await this.say(SAY.kept(name, option.contact));
+      this.set({ phase: "done", panelPlaceId: option.placeId, demo: false });
+      await this.sayLast(SAY.kept(name, option.contact));
       return;
     }
     if (result.kept === false) {
       const options = this.state.summary?.options ?? [];
-      const next = options.find((o) => o.placeId !== option.placeId && o.status === "AVAILABLE") ?? options.find((o) => o.placeId !== option.placeId);
+      const others = options.filter((o) => o.placeId !== option.placeId);
+      const next = others.find((o) => o.status === "AVAILABLE") ?? others[0];
       this.set({ question: next ? "callNext" : "wider", nextOption: next, phase: "summary" });
-      await this.say(SAY.gone(next?.place.name));
+      await this.say(option.status === "AVAILABLE" ? SAY.gone(next?.place.short) : SAY.notYet(name, next?.place.short));
       if (this.state.demo) {
         await sleep(700);
         if (next) return this.hold(next);
@@ -667,7 +790,7 @@ export class Controller {
       return this.listen("yesno");
     }
     this.set({ phase: "done", demo: false });
-    await this.say(SAY.unconfirmed);
+    await this.sayLast(SAY.unconfirmed);
   }
 }
 

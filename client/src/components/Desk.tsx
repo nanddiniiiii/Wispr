@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import type { ClientToServer, Lang, ServerToClient } from "@swarm/shared";
+import { Phone } from "lucide-react";
 import { listenOnce, stopListening, sttSupported } from "../voice/stt";
 import { cancelSpeech, speak } from "../voice/tts";
 import { MicButton } from "./MicButton";
@@ -86,7 +87,7 @@ export function Desk() {
     s.on("desk:say", async ({ text }) => {
       setLines((l) => [...l, { who: "ai", text }]);
       setSpeaking(true);
-      await speak(text);
+      await speak(text, { role: "agent", lang: /[ಀ-೿]|(ideya|maadi|beku)/i.test(text) ? "kn" : /[ऀ-ॿ]|(hai|kya|kijiye|chahiye)/i.test(text) ? "hi" : "en" });
       setSpeaking(false);
       void listenReply();
     });
@@ -115,12 +116,12 @@ export function Desk() {
     <div className="mx-auto flex min-h-full max-w-md flex-col p-4">
       <header className="flex items-center justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-brand">Swarm Caller · {T.title[lang]}</p>
+          <p className="text-sm font-semibold text-ink-2">Swarm Caller · {T.title[lang]}</p>
           {call && phase !== "waiting" && <h1 className="text-lg font-bold">{call.placeName}</h1>}
         </div>
-        <div className="flex rounded-full border border-line p-0.5 text-xs font-semibold">
+        <div className="t-tabs">
           {(["en", "hi", "kn"] as Lang[]).map((l) => (
-            <button key={l} onClick={() => setLang(l)} className={`rounded-full px-2.5 py-1 ${lang === l ? "bg-brand text-white" : "text-ink-soft"}`}>
+            <button key={l} onClick={() => setLang(l)} className="t-tab" aria-selected={lang === l} style={lang === l ? { background: "var(--color-orange)", color: "#1f2b4d" } : undefined}>
               {l === "en" ? "EN" : l === "hi" ? "हिं" : "ಕ"}
             </button>
           ))}
@@ -129,23 +130,23 @@ export function Desk() {
 
       {phase === "waiting" && (
         <div className="flex flex-1 flex-col items-center justify-center text-center">
-          <div className="flex h-24 w-24 items-center justify-center rounded-full bg-brand-soft text-4xl">☎</div>
+          <div className="flex h-24 w-24 items-center justify-center rounded-full border border-rule bg-sheet text-ink"><Phone aria-hidden className="h-10 w-10" /></div>
           <p className="mt-4 font-semibold">{T.waiting[lang]}</p>
-          <p className="mt-1 max-w-xs text-sm text-ink-soft">{T.waitingSub[lang]}</p>
+          <p className="mt-1 max-w-xs text-sm text-ink-2">{T.waitingSub[lang]}</p>
         </div>
       )}
 
       {phase === "ringing" && call && (
         <div className="flex flex-1 flex-col items-center justify-center text-center">
-          <div className="ringing flex h-28 w-28 items-center justify-center rounded-full bg-ok text-5xl text-white shadow-lg">☎</div>
+          <div className="ringing flex h-28 w-28 items-center justify-center rounded-full bg-ok-solid text-white shadow-lg"><Phone aria-hidden className="h-12 w-12" /></div>
           <p className="mt-5 text-lg font-bold">{T.incoming[lang]}</p>
-          <p className="mt-1 text-sm text-ink-soft">
+          <p className="mt-1 text-sm text-ink-2">
             {T.youAre[lang]} <b className="text-ink">{call.placeName}</b>
           </p>
-          <p className="text-sm text-ink-soft">
+          <p className="text-sm text-ink-2">
             {T.asks[lang]} <b className="text-ink">{call.needText}</b>
           </p>
-          <button onClick={answer} className="mt-6 w-48 rounded-full bg-ok py-3 font-bold text-white shadow">
+          <button onClick={answer} className="btn mt-6 w-48 !rounded-full bg-ok-solid text-white">
             {T.answer[lang]}
           </button>
         </div>
@@ -153,15 +154,15 @@ export function Desk() {
 
       {phase === "oncall" && (
         <div className="mt-4 flex flex-1 flex-col">
-          <div className="flex-1 space-y-2 overflow-y-auto rounded-xl border border-line bg-card p-3" aria-live="polite">
+          <div className="flex-1 space-y-2 overflow-y-auto rounded-xl border border-rule bg-paper p-3" aria-live="polite">
             {lines.map((l, i) => (
-              <p key={i} className={`rounded-lg px-3 py-2 text-sm ${l.who === "ai" ? "bg-brand-soft" : "ml-8 bg-paper"}`}>
+              <p key={i} className={`rounded-lg px-3 py-2 text-sm ${l.who === "ai" ? "bg-sheet" : "ml-8 border border-rule"}`}>
                 <span className="font-semibold">{l.who === "ai" ? "AI: " : "You: "}</span>
                 {l.text}
               </p>
             ))}
-            {micOn && interim && <p className="ml-8 rounded-lg bg-paper px-3 py-2 text-sm italic text-ink-soft">{interim}…</p>}
-            {!lines.length && <p className="text-sm text-ink-soft">{T.connected[lang]}</p>}
+            {micOn && interim && <p className="ml-8 rounded-lg border border-rule px-3 py-2 text-sm text-ink-2">{interim}…</p>}
+            {!lines.length && <p className="text-sm text-ink-2">{T.connected[lang]}</p>}
           </div>
           <div className="mt-4 flex justify-center">
             <MicButton
@@ -185,10 +186,10 @@ export function Desk() {
             }}
             className="mt-3 flex gap-2"
           >
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={T.typeReply[lang]} className="min-w-0 flex-1 rounded-lg border border-line bg-card px-3 py-2 text-sm" />
-            <button className="rounded-lg bg-brand px-3 text-sm font-semibold text-white">{T.send[lang]}</button>
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={T.typeReply[lang]} aria-label={T.typeReply[lang]} className="min-h-[44px] min-w-0 flex-1 rounded-[10px] border border-rule-2 bg-paper px-3 text-sm placeholder:text-ink-3" />
+            <button className="btn btn-ink">{T.send[lang]}</button>
           </form>
-          <p className="mt-2 text-center text-xs text-ink-soft">{T.tryHint[lang]}</p>
+          <p className="mt-2 text-center text-xs text-ink-3">{T.tryHint[lang]}</p>
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import type { CallState, Lang, Place, SwarmRequest, TranscriptLine } from "@swarm/shared";
-import type { Receptionist, Reply } from "../sim/receptionist";
+import type { AgentAct, Receptionist, Reply } from "../sim/receptionist";
 import type { Classification, Expect } from "../classify/classifier";
 import { detectLang } from "../nlu/extract";
 import { agentSays, type AgentLine } from "./agentLines";
@@ -9,17 +9,19 @@ export interface Classifier {
 }
 
 export interface Timing {
-  /** Multiplier for all waits. 1 = demo pace, 0 = instant (eval). */
+  /** Multiplier for all waits. 1 = real pace, 0 = instant (eval). */
   speed: number;
-  /** Wait before retrying a busy line. */
+  /** Wait before retrying a busy line (the brief: 30 seconds). */
   retryWaitMs: number;
 }
 
 export class Cancelled extends Error {}
 
+const hoursText = (h?: number) => (h ? `in about ${h} hour${h > 1 ? "s" : ""}` : "later");
+
 /**
  * One phone call to one hospital: dial, ask, handle hold / transfer / questions / bad lines,
- * classify the answer, and ask for a contact name if there's a bed.
+ * classify the answer, and ask once for a contact name if there's a bed.
  */
 export class CallSession {
   readonly state: CallState;
@@ -35,7 +37,7 @@ export class CallSession {
     private timing: Timing,
     private onUpdate: (s: CallState) => void,
     private rng: () => number,
-    base: { distanceKm: number; etaMin: number; byRoad: boolean; human?: boolean },
+    base: { distanceKm: number; etaMin: number; human?: boolean },
   ) {
     this.state = { placeId: hospital.id, place: hospital, status: "QUEUED", transcript: [], ...base };
   }
@@ -45,6 +47,7 @@ export class CallSession {
     this.receptionist.end?.();
     if (!["AVAILABLE", "MAYBE", "FULL", "NO_ANSWER"].includes(this.state.status)) {
       this.state.status = "CANCELLED";
+      this.state.endedAt = Date.now();
       this.emit();
     }
   }
@@ -75,7 +78,6 @@ export class CallSession {
   private async agent(line: AgentLine) {
     const text = agentSays(line, this.lang, {
       need: this.request.need,
-      detail: this.request.needDetail,
       age: this.request.patientAge,
       condition: this.request.condition,
       eta: this.state.etaMin,
@@ -85,12 +87,12 @@ export class CallSession {
     await this.wait(this.jitter(600, 1400));
   }
 
-  private async hear(act: Parameters<Receptionist["respond"]>[0]): Promise<Reply> {
+  private async hear(act: AgentAct): Promise<Reply> {
     await this.wait(this.jitter(900, 3200));
     const reply = await this.receptionist.respond(act, this.lastAgentText);
     if (this.cancelled) throw new Cancelled();
     this.line("hospital", reply.text, reply.confidence);
-    // If the desk mostly speaks Hindi or Kannada, the agent switches.
+    // If the desk speaks Hindi or Kannada, the agent switches.
     if (reply.confidence >= 0.6) {
       const l = detectLang(reply.text);
       if (l !== "en") this.lang = l;
@@ -104,12 +106,13 @@ export class CallSession {
 
   async run(): Promise<CallState> {
     try {
+      this.state.startedAt = Date.now();
       await this.dialUntilAnswered();
       if (this.state.status === "NO_ANSWER") return this.state;
 
       this.set("TALKING");
       await this.agent("ask");
-      let reply = await this.hear({ type: "ASK_AVAILABILITY" });
+      let reply = await this.hear("ASK_AVAILABILITY");
       let askedYesNo = false;
 
       for (let turn = 0; turn < 8; turn++) {
@@ -120,51 +123,55 @@ export class CallSession {
             this.line("system", "On hold…");
             await this.wait(this.jitter(2500, 5000));
             this.set("TALKING");
-            reply = await this.hear({ type: "AFTER_HOLD" });
+            reply = await this.hear("AFTER_HOLD");
             continue;
           case "TRANSFER":
             this.line("system", "Transferring…");
             await this.wait(this.jitter(1500, 3000));
-            reply = await this.hear({ type: "AFTER_HOLD" });
+            reply = await this.hear("AFTER_HOLD");
             continue;
           case "GREETING":
             await this.agent("reask");
-            reply = await this.hear({ type: "ASK_AVAILABILITY" });
+            reply = await this.hear("ASK_AVAILABILITY");
             continue;
           case "QUESTION":
             await this.agent(c.question ?? "what");
-            reply = await this.hear({ type: "ANSWERED_QUESTION" });
+            reply = await this.hear("ANSWERED_QUESTION");
             continue;
           case "UNCLEAR":
             if (!askedYesNo) {
               askedYesNo = true;
               await this.agent("yesno");
-              reply = await this.hear({ type: "ASK_YESNO" });
+              reply = await this.hear("ASK_YESNO");
               continue;
             }
-            return this.finish("MAYBE", { note: "Unclear reply, line was bad. Call to confirm." });
+            // Still unclear after asking once: MAYBE with a note, never AVAILABLE.
+            return this.finish("MAYBE", { note: c.note?.startsWith("Not sure") ? c.note : "Unclear reply, line was bad. Call to confirm.", proof: reply.text });
           case "AVAILABLE": {
+            const proof = reply.text;
             let contact = c.contact;
             if (!contact) {
               await this.agent("contact");
-              const r = await this.hear({ type: "ASK_CONTACT" });
+              const r = await this.hear("ASK_CONTACT");
               const cc = await this.classify(r, "CONTACT");
               contact = cc.contact;
             }
             await this.agent("thanks");
-            return this.finish("AVAILABLE", { contact });
+            return this.finish("AVAILABLE", { contact, proof });
           }
           case "DIFFERENT_BED":
             await this.agent("thanks");
-            return this.finish("MAYBE", { note: c.note });
+            return this.finish("MAYBE", { note: c.note, proof: reply.text });
           case "MAYBE":
             await this.agent("thanks");
-            return this.finish("MAYBE", { note: c.note, timeHint: c.hours ? `in about ${c.hours} hour${c.hours > 1 ? "s" : ""}` : "later" });
+            return this.finish("MAYBE", { note: c.note, timeHint: hoursText(c.hours), proof: reply.text });
           case "FULL":
             await this.agent("thanks");
-            return this.finish("FULL", {});
+            return this.finish("FULL", { proof: reply.text });
           case "CONTACT":
-            reply = await this.hear({ type: "ASK_AVAILABILITY" });
+            // A name but no answer yet: ask again.
+            await this.agent("reask");
+            reply = await this.hear("ASK_AVAILABILITY");
             continue;
         }
       }
@@ -177,6 +184,7 @@ export class CallSession {
 
   private finish(status: CallState["status"], extra: Partial<CallState>) {
     Object.assign(this.state, extra);
+    this.state.endedAt = Date.now();
     this.receptionist.end?.();
     this.set(status);
     return this.state;
@@ -191,7 +199,7 @@ export class CallSession {
       const result = await this.receptionist.connect(attempt);
       if (result === "ANSWERED") return;
       if (attempt === 0) {
-        this.line("system", result === "BUSY" ? "Line busy. Retrying shortly." : "No answer. Retrying shortly.");
+        this.line("system", result === "BUSY" ? "Line busy. Retrying in 30 seconds." : "No answer. Retrying in 30 seconds.");
         this.set("RETRY_WAIT");
         await this.wait(this.timing.retryWaitMs);
       } else {
@@ -199,19 +207,22 @@ export class CallSession {
       }
     }
     this.receptionist.end?.();
+    this.state.endedAt = Date.now();
     this.set("NO_ANSWER");
   }
 
   /** Second call: tell the hospital the patient is coming and ask them to keep the bed. */
-  async holdBed(): Promise<{ kept: boolean | null; transcript: TranscriptLine[] }> {
+  async holdBed(): Promise<{ kept: boolean | null; note?: string; transcript: TranscriptLine[] }> {
+    this.cancelled = false;
     const start = this.state.transcript.length;
-    this.line("system", "Calling again to hold it…");
+    this.line("system", "Calling again to keep the bed…");
     await this.wait(this.jitter(1500, 3000));
     await this.agent("hold");
-    const reply = await this.hear({ type: "HOLD_BED" });
+    const reply = await this.hear("HOLD_BED");
     const c = await this.classify(reply, "HOLD_BED");
-    const kept = c.intent === "AVAILABLE" ? true : c.intent === "FULL" ? false : null;
+    const kept = c.intent === "AVAILABLE" ? true : c.intent === "FULL" || c.intent === "MAYBE" || c.intent === "DIFFERENT_BED" ? false : null;
+    if (kept === false) this.line("system", "They can't keep a bed.");
     this.receptionist.end?.();
-    return { kept, transcript: this.state.transcript.slice(start) };
+    return { kept, note: c.note, transcript: this.state.transcript.slice(start) };
   }
 }

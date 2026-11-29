@@ -33,15 +33,17 @@ export interface Classification {
 const NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ek: 1, do: 2, teen: 3, char: 4, ondu: 1, eradu: 2, mooru: 3, naalku: 4 };
 
 const NEG_PHRASES =
-  /\b(not available|unavailable|no beds?|no icu|no nicu|no vacancy|no space|packed|nothing free|not free|fully occupied|occupied|all full|completely full|is full|are full|full aagide|full hai|nahi hai|nahin hai|khaali nahi|jagah nahi|illa|bed illa|not right now|not now|not yet|no, full|full|got taken|taken|given to another|chala gaya|de diya|hogide|not possible|out of stock|no stock|stock mein nahi|stock nahi|stock illa|khatam|mugidide|finished|don t have|dont have|do not have|nothing)\b/g;
+  /\b(not available|unavailable|no beds?|no icu|no nicu|no vacancy|no space|packed|nothing free|not free|fully occupied|occupied|all full|completely full|is full|are full|full aagide|full hai|nahi hai|nahin hai|khaali nahi|jagah nahi|illa|bed illa|not right now|not now|not yet|no, full|full|got taken|taken|given to another|chala gaya|de diya|hogide|not possible|no longer|not anymore|is gone|it s gone|already gone|still no|don t have|dont have|do not have|nothing)\b/g;
 /** Small words that undo a "yes": "Available? No, sorry." */
 const WEAK_NEG = /\b(no|nope|not|sorry|nahi|nahin|but)\b/;
 /** Clear signs it is available (a bare "yes" is not enough unless we asked a yes/no question). */
 const POS =
-  /\b(available|free|vacant|khaali hai|khali hai|ide|we have (one|a|an|exactly one|1)|there is one|one .{0,25}(bed|icu).{0,12}(hai|ide|free|available|vacant)|we ve got|we have got|got (one|a) .{0,20}bed|bed open|send the patient|send him|send her|come quickly|bring the patient|aa jaiye|banni|reserved|hold it|keep the bed|keep it|we will keep|in stock|stock mein hai|stock ide|available hai|is there|it s there|collect it|le jaiye|tagondu|rakh rahe|hold kar diya|hold maadtivi|reserve maadidivi)\b/;
+  /\b(available|free|vacant|khaali hai|khali hai|ide|we have (one|a|an|exactly one|1)|there is one|one .{0,25}(bed|icu).{0,12}(hai|ide|free|available|vacant)|we ve got|we have got|got (one|a) .{0,20}bed|bed open|send the patient|send him|send her|come quickly|bring the patient|aa jaiye|banni|reserved|hold it|hold the bed|hold the bed for|we ll hold|we will hold|keep the bed|keep it|we will keep|we ll keep|in stock|stock mein hai|stock ide|available hai|is there|it s there|collect it|le jaiye|tagondu|rakh rahe|hold kar diya|hold maadtivi|reserve maadidivi)\b/;
 const YES_WORD = /^(yes|yeah|haan|haa|haudu|ji haan)\b/;
 const TIME = /\b(\d+|one|two|three|four|five|six|ek|do|teen|char|ondu|eradu|mooru|naalku)\s*(hours?|hrs?|ghante|ghanta|gante)\b/;
-const LATER = /\b(later|tonight|evening|by evening|call back|discharge|discharged|maybe|might|may free|baad|aamele|nodona|sanje|shaam|try again|pakka nahi|not sure|gottilla)\b/;
+const LATER = /\b(later|tonight|evening|by evening|call back|discharge|discharged|might|may free|baad|aamele|nodona|sanje|shaam|try again)\b/;
+/** Vague: neither yes nor no ("the in-charge is on rounds, I can't say"). */
+const UNSURE = /\b(not sure|can t say|cannot say|can not say|don t know|dont know|no idea|maybe maybe not|pakka nahi|pata nahi|gottilla|heloke aagalla|cannot confirm|can t confirm)\b/;
 const OTHER_BED = /\b(different one|different bed|hdu|general ward|ward bed|adult icu|without ventilator|no ventilator|ventilator nahi|ventilator illa|ventilator khaali nahi|only a normal icu|normal icu|sirf icu|icu maatra|maatra ide|sirf hdu|doosra bed|bere bed|concentrator|portable cylinder|only platelets|different group|doosra group|bere group|substitute|different strength|observation bed|bere maatra|sirf doosra)\b/;
 const HOLD = /\b(hold|one minute|ek minute|1 minute|ondu nimisha|wait|line pe rahiye|let me check|check maadteeni|check karti)\b/;
 const TRANSFER = /\b(transfer|put you through|connecting you|right desk|sahi desk|sari desk|connect karti|connect maadteeni|desk ge|desk pe)\b/;
@@ -49,7 +51,16 @@ const QUESTION_AGE = /\b(age|how old|umar|eshtu)\b/;
 const QUESTION_INS = /\b(insurance|cash|payment)\b/;
 const GREETING = /\b(hello|haan|yes|tell me|boliye|heli|go ahead|icu desk here|icu here|in charge here|maatadtidini|bol rahe)\b/;
 
-function findContact(raw: string): string | undefined {
+/** Does the reply contain a "no" (used to veto an LLM "available"). */
+export function hasNegation(spoken: string): boolean {
+  const t = toLatin(spoken).toLowerCase().replace(/[^\p{L}\p{N}\s?.]/gu, " ").replace(/\s+/g, " ");
+  NEG_PHRASES.lastIndex = 0;
+  const hit = NEG_PHRASES.test(t);
+  NEG_PHRASES.lastIndex = 0;
+  return hit || /\b(no|not|nahi|nahin|illa)\b/.test(t);
+}
+
+export function findContact(raw: string): string | undefined {
   const m = raw.match(/\b(Dr\.?|Doctor|Sister)\s+([A-Z][a-z]+)/);
   if (m) return `${m[1] === "Sister" ? "Sister" : "Dr."} ${m[2]}`;
   const desk = raw.match(/\b([A-Z][a-z]+) at (the )?(front desk|reception|desk)\b/);
@@ -103,6 +114,10 @@ export function classifyRules(spoken: string, confidence: number, ctx: { expect:
     if (HOLD.test(text)) return { intent: "HOLD", certainty: 0.85, source: "rules" };
     if (GREETING.test(text) && words.length <= 7 && !shaky) return { intent: "GREETING", certainty: 0.6, source: "rules" };
     return { intent: "UNCLEAR", certainty: 0.3, note: "Couldn't make out the reply", source: "rules" };
+  }
+
+  if (UNSURE.test(text) && !pos) {
+    return { intent: "UNCLEAR", certainty: 0.5, note: "Not sure, call to confirm", source: "rules" };
   }
 
   if (otherBed && !time) {

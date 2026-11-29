@@ -7,6 +7,7 @@
 import type { NeedKind } from "@swarm/shared";
 import { classifyRules, type Expect, type ReplyIntent } from "../classify/classifier";
 import { understandRules } from "../nlu/extract";
+import { combine } from "../classify";
 
 type C = [text: string, conf: number, expect: Expect, bed: NeedKind, want: ReplyIntent | ReplyIntent[]];
 
@@ -52,7 +53,7 @@ const UNDERSTAND: U[] = [
   ["bed in e city please", (u) => u.areaId === "ecity", "e city"],
   ["near marathalli", (u) => u.areaId === "marathahalli", "marathalli"],
   ["not Whitefield, Marathahalli", (u) => u.areaId === "marathahalli" && u.rejectedAreaId === "whitefield", "correction"],
-  ["Whitefield nahi, Bellandur", (u) => u.areaId === "bellandur" && u.rejectedAreaId === "whitefield", "Hindi correction"],
+  ["Whitefield nahi, Marathahalli", (u) => u.areaId === "marathahalli" && u.rejectedAreaId === "whitefield", "Hindi correction"],
   ["my newborn baby needs a bed in HSR", (u) => u.need === "NICU" && u.areaId === "hsr", "NICU"],
   ["he is not breathing", (u) => u.emergency, "emergency"],
   ["stop", (u) => u.command === "STOP", "stop"],
@@ -62,24 +63,19 @@ const UNDERSTAND: U[] = [
   ["search a bigger area", (u) => u.command === "WIDER", "wider"],
   ["yes please", (u) => u.command === "YES", "yes"],
   ["my mother is 72 years old, ICU in Hebbal", (u) => u.patientAge === 72 && u.areaId === "hebbal", "age"],
-  ["I need a bed", (u) => !u.areaId && !u.placeText, "missing area"],
-  // Any place in Bangalore, and needs beyond ICU beds
-  ["I need an ICU bed near Malleshwaram, my father had a heart attack", (u) => u.placeText === "Malleshwaram" && u.need === "ICU", "any place"],
-  ["need O negative blood in BTM Layout urgently", (u) => u.need === "BLOOD" && u.needDetail === "O negative" && u.placeText === "BTM Layout", "blood + group"],
-  ["epipen near Manyata Tech Park, my son is having an allergic reaction", (u) => u.need === "MEDICINE" && u.needDetail === "adrenaline (EpiPen)" && u.placeText === "Manyata Tech Park", "EpiPen"],
-  ["oxygen cylinder near me", (u) => u.need === "OXYGEN" && u.nearMe, "oxygen near me"],
-  ["snake bite, need antivenom in Yelahanka", (u) => u.need === "MEDICINE" && u.needDetail === "snake antivenom" && u.placeText === "Yelahanka", "antivenom"],
-  ["ICU bed chahiye Basavanagudi ke paas", (u) => u.need === "ICU" && u.placeText === "Basavanagudi", "Hinglish place"],
-  ["need an emergency bed near Jayanagar 4th block", (u) => u.need === "ER" && u.areaId === "jayanagar", "ER bed"],
-  ["not Whitefield, Malleshwaram", (u) => u.placeText === "Malleshwaram" && u.rejectedAreaId === "whitefield" && !u.areaId, "correction to new place"],
-  ["मेरे पास ऑक्सीजन सिलेंडर चाहिए", (u) => u.need === "OXYGEN" && u.nearMe, "Hindi oxygen near me"],
-  ["ಬಿಟಿಎಂ ಲೇಔಟ್ ಹತ್ತಿರ ರಕ್ತ ಬೇಕು", (u) => u.need === "BLOOD" && Boolean(u.placeText), "Kannada blood + place"],
+  ["I need a bed", (u) => !u.areaId && !u.need, "missing area and type"],
+  // The brief's rules: never guess below 0.6, eight areas only, a plain "bed" is not a bed type
+  ["I need an ICU bed near Malleshwaram, my father had a heart attack", (u) => !u.areaId && u.unknownPlace === "Malleshwaram" && u.need === "ICU", "area not in list"],
+  ["okay find the bed fast", (u) => !u.need && !u.areaId, "plain bed is no type"],
+  ["the hospital is too far", (u) => !u.need && !u.areaId, "chatter mid-search"],
+  ["not Whitefield", (u) => u.rejectedAreaId === "whitefield" && !u.areaId, "rejection alone"],
+  ["he is unconscious, need ICU near Hebbal", (u) => u.emergency && u.areaId === "hebbal" && u.need === "ICU", "emergency + request"],
   // Native script, as Chrome's hi-IN / kn-IN recognisers return it
   ["मुझे व्हाइटफील्ड के पास वेंटिलेटर वाला आईसीयू बेड चाहिए, पापा को हार्ट अटैक आया है", (u) => u.areaId === "whitefield" && u.need === "ICU_VENTILATOR" && u.condition === "heart patient" && u.lang === "hi", "Hindi script"],
   ["ನನಗೆ ಜಯನಗರ ಹತ್ತಿರ ಐಸಿಯು ಬೆಡ್ ಬೇಕು, ಅಪ್ಪನಿಗೆ ಸ್ಟ್ರೋಕ್ ಆಗಿದೆ", (u) => u.areaId === "jayanagar" && u.need === "ICU" && u.condition === "stroke patient" && u.lang === "kn", "Kannada script"],
   ["कोरमंगला में आईसीयू बेड", (u) => u.areaId === "koramangala", "Hindi area"],
   ["ಮಾರತಹಳ್ಳಿ", (u) => u.areaId === "marathahalli", "Kannada area"],
-  ["व्हाइटफील्ड नहीं, बेलंदूर", (u) => u.areaId === "bellandur" && u.rejectedAreaId === "whitefield", "Hindi correction"],
+  ["व्हाइटफील्ड नहीं, मराठाहल्ली", (u) => u.areaId === "marathahalli" && u.rejectedAreaId === "whitefield", "Hindi script correction"],
   ["रुको", (u) => u.command === "STOP", "Hindi stop"],
   ["ನಿಲ್ಲಿಸಿ", (u) => u.command === "STOP", "Kannada stop"],
   ["पहले वाले को कॉल करो", (u) => u.command === "CALL_FIRST", "Hindi call first"],
@@ -103,16 +99,12 @@ const NATIVE_REPLIES: C[] = [
 ];
 REPLIES.push(...NATIVE_REPLIES);
 
-// Stock items (oxygen, blood, medicines), never-seen phrasings
+// LLM-style phrasings the old phrase bank never produced, including traps that must never become AVAILABLE
 REPLIES.push(
-  ["Yes, we've got two oxygen cylinders in stock right now.", 0.88, "MAIN", "OXYGEN", "AVAILABLE"],
-  ["Sorry, adrenaline is out of stock since yesterday.", 0.88, "MAIN", "MEDICINE", "FULL"],
-  ["O negative is finished, sorry.", 0.86, "MAIN", "BLOOD", "FULL"],
-  ["Fresh stock arrives in 3 hours, call then.", 0.86, "MAIN", "MEDICINE", "MAYBE"],
-  ["We only have B positive, not O negative.", 0.86, "MAIN", "BLOOD", ["DIFFERENT_BED", "UNCLEAR", "FULL"]],
-  ["Only a concentrator, no big cylinder.", 0.86, "MAIN", "OXYGEN", "DIFFERENT_BED"],
-  ["Antivenom stock hai, aa jaiye.", 0.8, "MAIN", "MEDICINE", "AVAILABLE"],
-  ["We don't have it, try the government hospital.", 0.88, "MAIN", "MEDICINE", ["FULL", "UNCLEAR"]],
+  ["We had a ventilator bed this morning but it's gone now.", 0.88, "MAIN", "ICU_VENTILATOR", ["FULL", "UNCLEAR"]],
+  ["Not sure, honestly, the in-charge is on rounds.", 0.86, "MAIN", "ICU", ["UNCLEAR", "MAYBE"]],
+  ["Still no bed, so I can't keep anything for you.", 0.9, "HOLD_BED", "ICU", "FULL"],
+  ["Okay, we'll hold the bed for him, come fast.", 0.9, "HOLD_BED", "ICU", "AVAILABLE"],
 );
 
 let pass = 0;
@@ -134,5 +126,28 @@ for (const [text, check, label] of UNDERSTAND) {
   ok ? pass++ : fail++;
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label.padEnd(16)} ${ok ? "" : JSON.stringify(u)}`);
 }
+console.log("\nNever guess below 0.6 confidence");
+for (const [text, conf] of [["ICU bed near Whitefield", 0.5], ["Vaitfield", 0.45], ["Koramangala", 0.3]] as [string, number][]) {
+  const u = understandRules(text, conf);
+  const ok = u.lowConfidence && u.areaGuesses.length > 0;
+  ok ? pass++ : fail++;
+  console.log(`  ${ok ? "PASS" : "FAIL"}  ${text} @ ${conf} -> asks again, guesses ${u.areaGuesses.map((g) => g.name).join(", ")}`);
+}
+
+console.log("\nLLM reading + rules safety check");
+const fake = (intent: ReplyIntent) => ({ intent, certainty: 0.9, source: "llm" as const });
+const SAFETY: [string, number, ReplyIntent, ReplyIntent[]][] = [
+  ["Yes … one … bed …", 0.42, "AVAILABLE", ["UNCLEAR"]],
+  ["Available? No, sorry, all full.", 0.9, "AVAILABLE", ["UNCLEAR"]],
+  ["Yes, one ICU bed is free right now.", 0.9, "AVAILABLE", ["AVAILABLE"]],
+  ["Full, sorry.", 0.45, "FULL", ["UNCLEAR"]],
+];
+for (const [text, conf, llmSays, want] of SAFETY) {
+  const got = combine(fake(llmSays), text, conf, { expect: "MAIN", need: "ICU" }).intent;
+  const ok = want.includes(got);
+  if (got === "AVAILABLE" && !want.includes("AVAILABLE")) dangerous++;
+  ok ? pass++ : fail++;
+  console.log(`  ${ok ? "PASS" : "FAIL"}  LLM said ${llmSays.padEnd(9)} -> ${got.padEnd(9)} ${text}`);
+}
 console.log(`\n${pass} passed, ${fail} failed, ${dangerous} dangerous false "Available"\n`);
-if (dangerous > 0) process.exitCode = 1;
+if (dangerous > 0 || fail > 0) process.exitCode = 1;

@@ -1,61 +1,71 @@
 /**
- * npm run eval
- * Runs ~1,000 simulated hospital calls at full speed and checks every final status
- * against the simulator's hidden truth, which the classifier never sees.
+ * npm run eval            ~1,000 simulated calls, offline (phrase generator + rules), instant.
+ * npm run eval -- --llm --n=40   Gemini plays the receptionists and reads the replies (uses API quota).
+ * Every final status is checked against the call's hidden truth, which the classifier never sees.
  */
-import { AREAS, type CallStatus, type NeedKind } from "@swarm/shared";
-import { planCalls } from "../geo/places";
-import { Swarm } from "../calls/swarm";
-import { rulesClassifier } from "../classify";
-import { makeRng, pick } from "../lib/rng";
-import { SimReceptionist } from "../sim/receptionist";
+import { config as loadEnv } from "dotenv";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { AREAS, NEEDS, type CallStatus } from "@swarm/shared";
 
-const TARGET = Number(process.argv.find((a) => a.startsWith("--n="))?.slice(4) ?? 1000);
+loadEnv({ path: resolve(dirname(fileURLToPath(import.meta.url)), "../../../.env") });
+const { planCalls } = await import("../geo/places");
+const { Swarm } = await import("../calls/swarm");
+const { makeRng, pick } = await import("../lib/rng");
+const { geminiEnabled, geminiModel } = await import("../llm/gemini");
+type Sim = import("../sim/receptionist").SimReceptionist;
+
+const LLM = process.argv.includes("--llm");
+const TARGET = Number(process.argv.find((a) => a.startsWith("--n="))?.slice(4) ?? (LLM ? 40 : 1000));
 const VERBOSE = process.argv.includes("--verbose");
 const SEED = Number(process.argv.find((a) => a.startsWith("--seed="))?.slice(7) ?? 2026);
 
 const expected = (truth: string): CallStatus =>
-  truth === "AVAILABLE" ? "AVAILABLE" : truth === "FULL" ? "FULL" : truth === "MAYBE" || truth === "DIFFERENT_BED" ? "MAYBE" : "NO_ANSWER";
+  truth === "AVAILABLE" ? "AVAILABLE" : truth === "FULL" ? "FULL" : truth === "BUSY" || truth === "NO_ANSWER" ? "NO_ANSWER" : "MAYBE";
 
 const STATUSES: CallStatus[] = ["AVAILABLE", "MAYBE", "FULL", "NO_ANSWER"];
 
 async function main() {
+  if (LLM && !geminiEnabled()) {
+    console.log("No GEMINI_API_KEY in .env: run without --llm, or add the key.");
+    process.exitCode = 1;
+    return;
+  }
   const rng = makeRng(SEED);
   const confusion = new Map<string, number>();
+  const truthMix = new Map<string, number>();
   let calls = 0;
   let correct = 0;
   let falseAvailable = 0;
-  let missedBedSafe = 0; // a real bed reported as MAYBE ("unclear, call to confirm")
-  let missedBedWrong = 0; // a real bed reported as FULL / NO_ANSWER
+  let missedBedSafe = 0;
+  let missedBedWrong = 0;
   let holdChecks = 0;
   let holdCorrect = 0;
   let holdWrongKeep = 0;
+  let llmSearches = 0;
+  let searches = 0;
   const failures: string[] = [];
 
   while (calls < TARGET) {
-    const need = pick(rng, ["ICU", "ICU_VENTILATOR", "NICU", "ER", "OXYGEN", "BLOOD", "MEDICINE"] as NeedKind[]);
+    const need = pick(rng, NEEDS);
     const area = pick(rng, AREAS);
     const request = {
       need,
-      needDetail: need === "BLOOD" ? pick(rng, ["O negative", "B positive", "AB negative"]) : need === "MEDICINE" ? pick(rng, ["adrenaline (EpiPen)", "snake antivenom", "insulin"]) : undefined,
-      origin: { lat: area.lat, lng: area.lng, label: area.name },
+      origin: { lat: area.lat, lng: area.lng, label: area.name, areaId: area.id },
       lang: "en" as const,
       condition: "heart patient",
       patientAge: 64,
-      seed: Math.floor(rng() * 1e9),
+      wide: true,
+      seed: LLM ? undefined : Math.floor(rng() * 1e9),
     };
-    // Offline: the eval uses the built-in demo places so it needs no network and is repeatable.
-    const { calls: planned } = await planCalls(need, request.origin, false, true);
-    const swarm = new Swarm(
-      request,
-      planned,
-      rulesClassifier,
-      { speed: 0, retryWaitMs: 0 },
-      { onUpdate() {}, onFirstBed() {}, onDone() {} },
-    );
-    await swarm.run();
+    const planned = planCalls(request.origin, true);
+    const swarm = new Swarm(request, planned, { speed: 0, retryWaitMs: 0 }, { onUpdate() {}, onFirstBed() {}, onDone() {} }, undefined, { llm: LLM });
+    await swarm.run(0);
+    searches++;
+    if (swarm.engine.receptionist === "gemini") llmSearches++;
     for (const s of swarm.sessions) {
-      const truth = (s.receptionist as SimReceptionist).truth;
+      const truth = (s.receptionist as Sim).truth;
+      truthMix.set(truth.kind, (truthMix.get(truth.kind) ?? 0) + 1);
       const want = expected(truth.kind);
       const got = s.state.status;
       calls++;
@@ -73,20 +83,24 @@ async function main() {
       if (got === "AVAILABLE") {
         holdChecks++;
         const res = await s.holdBed();
-        const want2 = truth.stillThereLater;
-        if (res.kept === want2) holdCorrect++;
-        if (res.kept === true && !want2) holdWrongKeep++;
+        if (res.kept === truth.stillThereLater) holdCorrect++;
+        if (res.kept === true && !truth.stillThereLater) holdWrongKeep++;
       }
     }
   }
 
   const pct = (n: number, d: number) => (d ? `${((100 * n) / d).toFixed(1)}%` : "n/a");
-  console.log(`\nSwarm Caller eval: ${calls} simulated calls (seed ${SEED})\n`);
+  const mode = LLM ? `Gemini receptionists + Gemini reading (${await geminiModel()}), ${llmSearches}/${searches} searches written by the LLM` : "offline phrase generator + rules";
+  console.log(`\nSwarm Caller eval: ${calls} simulated calls, ${mode} (seed ${SEED})\n`);
   console.log(`  Final status correct:          ${correct}/${calls}  (${pct(correct, calls)})`);
   console.log(`  FALSE "Available" (dangerous): ${falseAvailable}`);
   console.log(`  Real bed shown as "Maybe, call to confirm" (safe miss): ${missedBedSafe}`);
   console.log(`  Real bed shown as Full / No answer (wrong miss):         ${missedBedWrong}`);
-  console.log(`  Hold-the-bed calls correct:    ${holdCorrect}/${holdChecks}  (${pct(holdCorrect, holdChecks)}), wrongly "kept": ${holdWrongKeep}`);
+  console.log(`  Keep-the-bed calls correct:    ${holdCorrect}/${holdChecks}  (${pct(holdCorrect, holdChecks)}), wrongly "kept": ${holdWrongKeep}`);
+  const t = (k: string[]) => k.reduce((s, x) => s + (truthMix.get(x) ?? 0), 0);
+  console.log(
+    `\n  Hidden outcome mix (brief: 25 / 15 / 45 / 15): available ${pct(t(["AVAILABLE"]), calls)}, maybe ${pct(t(["LATER", "DIFFERENT_BED", "UNSURE"]), calls)}, full ${pct(t(["FULL"]), calls)}, busy or no answer ${pct(t(["BUSY", "NO_ANSWER"]), calls)}`,
+  );
   console.log("\n  Confusion (truth -> app):");
   console.log("  " + ["truth \\ app", ...STATUSES].map((s) => s.padEnd(11)).join(""));
   for (const w of STATUSES) {
@@ -100,4 +114,4 @@ async function main() {
   if (falseAvailable > 0) process.exitCode = 1;
 }
 
-main();
+await main();

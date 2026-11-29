@@ -36,9 +36,10 @@ export class DeskRegistry {
     this.io.emit("desks:online", { count: this.desks.length });
   }
 
-  /** A reply from a desk page. Empty text means "picked up the call". */
-  reply(swarmId: string, placeId: string, text: string, confidence = 0.85) {
+  /** A reply from a desk page. Empty text means "picked up the call". Only the desk ringing for that call may answer it. */
+  reply(fromSocket: string, swarmId: string, placeId: string, text: string, confidence = 0.85) {
     const key = `${swarmId}:${placeId}`;
+    if (this.busy.get(fromSocket) !== key) return;
     const resolve = this.waiting.get(key);
     if (resolve) {
       this.waiting.delete(key);
@@ -67,7 +68,9 @@ export class DeskRegistry {
 
     let onCall = false;
     const ring = async () => {
-      io.to(socketId).emit("desk:ring", { swarmId, placeId: place.id, placeName: place.name, needText: needText(request.need, "en", request.needDetail) });
+      if (!this.desks.includes(socketId)) return false;
+      this.busy.set(socketId, key); // the "keep the bed" call rings the same desk again
+      io.to(socketId).emit("desk:ring", { swarmId, placeId: place.id, placeName: place.name, needText: needText(request.need, "en") });
       const pick = await waitFor(25_000);
       onCall = Boolean(pick);
       if (!pick) io.to(socketId).emit("desk:hangup", { swarmId, placeId: place.id });
