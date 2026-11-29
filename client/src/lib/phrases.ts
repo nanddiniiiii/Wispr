@@ -185,6 +185,7 @@ export const SAY = {
     "Bed khachitavagalilla. Neravaagi kare maadi.",
   ),
   repeatSlow: p("Sorry, I didn't hear you.", "माफ़ कीजिए, सुनाई नहीं दिया।", "ಕ್ಷಮಿಸಿ, ಕೇಳಿಸಲಿಲ್ಲ.", "Maaf kijiye, sunai nahi diya.", "Kshamisi, kelisalilla."),
+  tapOrType: p("Tap the mic and try again, or type it below.", "माइक टैप करके फिर बोलिए, या नीचे टाइप कीजिए।", "ಮೈಕ್ ಟ್ಯಾಪ್ ಮಾಡಿ ಮತ್ತೆ ಹೇಳಿ, ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.", "Mic tap karke phir boliye, ya neeche type kijiye.", "Mic tap maadi matte heli, athava kelage type maadi."),
   tapInstead: p("You can also tap an option.", "आप कोई विकल्प टैप भी कर सकते हैं।", "ಆಯ್ಕೆಯನ್ನು ಟ್ಯಾಪ್ ಕೂಡ ಮಾಡಬಹುದು.", "Aap koi option tap bhi kar sakte hain.", "Option tap kooda maadabahudu."),
   sharing: p("Opening WhatsApp to share.", "WhatsApp खोल रहा हूँ।", "WhatsApp ತೆರೆಯುತ್ತಿದ್ದೇನೆ.", "WhatsApp khol raha hoon.", "WhatsApp tereyuttiddene."),
   directions: p("Directions are on your screen.", "रास्ता स्क्रीन पर है।", "ದಾರಿ ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿದೆ.", "Raasta screen par hai.", "Daari screen alli ide."),

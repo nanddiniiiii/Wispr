@@ -43,6 +43,9 @@ export function Caller() {
   useEffect(() => {
     if (s.error === "unsupported" || s.error === "mic-blocked") setShowType(true);
   }, [s.error]);
+  useEffect(() => {
+    if (s.tapHint && s.phase === "idle") setShowType(true);
+  }, [s.tapHint, s.phase]);
   // On a phone the map sits below the request card: bring it into view when the calls start, so the
   // call lines lighting up are visible. The bottom bar keeps the spoken text and the Stop button.
   useEffect(() => {

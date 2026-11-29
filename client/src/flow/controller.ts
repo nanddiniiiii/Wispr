@@ -538,6 +538,13 @@ export class Controller {
       this.set({ tapHint: true });
       return;
     }
+    // The first request has no buttons to tap: say so plainly, and open typing with the example.
+    if (ctx === "request") {
+      this.silenceCount = 0;
+      this.set({ phase: "idle", tapHint: true });
+      await this.say(join(SAY.repeatSlow, SAY.tapOrType));
+      return;
+    }
     this.silenceCount++;
     const prompt = ctx === "area" ? SAY.whichArea : ctx === "need" ? SAY.whatNeed : ctx === "medicine" ? SAY.whichMedicine : SAY.hint;
     if (this.silenceCount === 1) {
@@ -545,7 +552,10 @@ export class Controller {
       return this.listen(ctx);
     }
     this.silenceCount = 0;
-    if (ctx === "area" && !this.state.areaButtons.length) this.set({ areaButtons: AREAS.map((a) => ({ id: a.id, name: a.name })) });
+    // Make sure the buttons the prompt talks about are on screen.
+    if (ctx === "area") this.set({ phase: "askArea", areaButtons: this.state.areaButtons.length ? this.state.areaButtons : AREAS.map((a) => ({ id: a.id, name: a.name })), areaButtonsKind: "all" });
+    if (ctx === "need") this.set({ phase: "askNeed" });
+    if (ctx === "medicine") this.set({ phase: "askMedicine" });
     this.set({ tapHint: true });
     await this.say(SAY.tapInstead);
   }

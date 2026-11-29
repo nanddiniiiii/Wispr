@@ -75,17 +75,28 @@ async function sarvamTranscribe(blob: Blob): Promise<{ text: string; lang: Lang;
   }
 }
 
+const isMobile = () =>
+  typeof navigator !== "undefined" &&
+  (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator as any).userAgentData?.mobile === true);
+
 /** Listen for one utterance. Resolves null on silence; rejects "mic-blocked" / "unsupported" / "network". */
 export async function listenOnce(opts: ListenOptions): Promise<ListenResult | null> {
   stopListening();
   const cfg = await getConfig();
   const useSarvam = cfg.sarvam && canRecord;
-  if (!Ctor && !useSarvam) throw new Error("unsupported");
-  let stream: MediaStream;
-  try {
-    stream = await getMic();
-  } catch {
-    throw new Error("mic-blocked");
+  // Phones give the microphone to ONE listener at a time. If the page records (for Sarvam) while Chrome's
+  // recogniser also listens, one of them hears nothing. So on a phone: Sarvam records alone when it's on,
+  // otherwise Chrome's recogniser listens alone. Desktops can do both (live captions + Sarvam).
+  const mobile = isMobile();
+  const SRC = mobile && useSarvam ? undefined : Ctor;
+  if (!SRC && !useSarvam) throw new Error("unsupported");
+  let stream: MediaStream | null = null;
+  if (useSarvam || !mobile) {
+    try {
+      stream = await getMic();
+    } catch {
+      throw new Error("mic-blocked");
+    }
   }
 
   return new Promise<ListenResult | null>((resolve, reject) => {
@@ -93,7 +104,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     let heard = false;
     let srText = "";
     let srConf = 0;
-    let srEnded = !Ctor;
+    let srEnded = !SRC;
     let recorder: MediaRecorder | null = null;
     const chunks: Blob[] = [];
     let rec: SR | null = null;
@@ -102,6 +113,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     let loudSince = 0;
     let quietSince = 0;
     let lastActivity = 0;
+    let noiseFloor = 0;
 
     const cleanup = () => {
       cancelAnimationFrame(raf);
@@ -170,7 +182,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     // for a while after their last word, up to 25 seconds in all.
     const maxTimer = setTimeout(finish, 25_000);
 
-    if (useSarvam) {
+    if (useSarvam && stream) {
       try {
         const mime = pickMime();
         recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
@@ -181,10 +193,12 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
       }
     }
 
-    if (Ctor) {
-      rec = new Ctor();
+    if (SRC) {
+      rec = new SRC();
       rec.lang = LANG_CODE[opts.lang];
-      rec.continuous = true; // don't stop at the first pause
+      // Keep listening through pauses on desktop. Android's continuous mode is unreliable, so there the
+      // recogniser stops at its own end-of-speech and we take that as the end.
+      rec.continuous = !mobile;
       rec.interimResults = true;
       rec.maxAlternatives = 1;
       rec.onspeechstart = () => {
@@ -212,8 +226,9 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
         // no-speech / aborted / network with Sarvam: let the level meter and the recorder decide
       };
       rec.onend = () => {
-        // The recogniser can stop on its own; the pause timer below decides when the user is done.
+        // The recogniser can stop on its own; on desktop the pause timer below decides when the user is done.
         srEnded = true;
+        if (mobile && heard) finish();
       };
       try {
         // Newer Chrome can listen to our cleaned-up track; older ones ignore the argument.
@@ -235,8 +250,12 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     const tick = () => {
       const lvl = micLevel();
       const now = Date.now();
-      const meterCounts = !Ctor || srEnded;
-      if (lvl > 0.045) {
+      const meterCounts = !SRC || srEnded;
+      // Phones clean up and quieten the mic signal, so "speaking" is judged against this room's own
+      // background level (measured in the first half second), not a fixed number.
+      if (now - started < 500) noiseFloor = Math.max(noiseFloor, lvl);
+      const speakingLevel = Math.max(0.012, Math.min(noiseFloor, 0.015) * 2.5); // capped: someone may start talking at once
+      if (lvl > speakingLevel && now - started >= 500) {
         loudSince ||= now;
         quietSince = 0;
         if (now - loudSince > 180) {
