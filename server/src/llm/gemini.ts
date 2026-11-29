@@ -16,6 +16,8 @@ let modelPromise: Promise<string | undefined> | undefined;
 /** After a quota error, skip Gemini until this time so the demo stays fast. */
 let coolDownUntil = 0;
 export const lastError = { message: "", at: 0 };
+/** Thinking levels to try, lowest first, for models newer than 2.5. */
+const thinkingLevels: string[] = ["minimal", "low"];
 
 /** Rank model names: newest stable "flash" first, "lite" and previews after. */
 function rankModel(name: string): number {
@@ -43,7 +45,7 @@ export async function geminiModel(): Promise<string | undefined> {
       names.sort((a, b) => rankModel(b) - rankModel(a));
       // 2.5 Flash first: its thinking can be switched off, so answers come in about a second.
       // Newer models think before answering and time out on these short, latency-bound jobs.
-      chosenModel = names.find((n) => n === "gemini-2.5-flash") ?? names.find((n) => /^gemini-2\.5-flash(?!-lite)/.test(n)) ?? names[0] ?? "gemini-2.5-flash";
+      chosenModel = names[0] ?? "gemini-2.5-flash";
     } catch (e) {
       console.warn("Gemini model list failed:", (e as Error).message);
       chosenModel = "gemini-2.5-flash";
@@ -76,7 +78,10 @@ export async function geminiJson<T>(system: string, prompt: string, opts: JsonCa
   };
   if (opts.seed !== undefined) generationConfig.seed = opts.seed % 2147483647;
   // Thinking adds seconds of delay; these jobs don't need it (only 2.5 models accept a zero budget).
+  // Thinking adds seconds; these short jobs don't need it. 2.5 models take a zero budget; newer ones a
+  // "level" (the lowest this key's model accepts is learnt from its error, then remembered).
   if (/2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  else if (thinkingLevels[0]) generationConfig.thinkingConfig = { thinkingLevel: thinkingLevels[0] };
   const body = {
     systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -92,6 +97,10 @@ export async function geminiJson<T>(system: string, prompt: string, opts: JsonCa
     if (!res.ok) {
       const text = await res.text();
       if (res.status === 429) coolDownUntil = Date.now() + 60_000;
+      if (res.status === 400 && /thinking/i.test(text) && thinkingLevels.length) {
+        thinkingLevels.shift(); // this model doesn't take that level: try the next one (or none)
+        return geminiJson<T>(system, prompt, opts);
+      }
       throw new Error(`${res.status} ${text.slice(0, 240)}`);
     }
     const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };

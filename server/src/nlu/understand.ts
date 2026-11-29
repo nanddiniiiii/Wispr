@@ -66,7 +66,7 @@ const oneLine = (s?: string | null, max = 60) => (s ?? "").replace(/\s+/g, " ").
 export async function understand(text: string, confidence: number, expect?: "area" | "medicine" | "need"): Promise<Understanding> {
   const rules = understandRules(text, confidence, expect);
   if (rules.lowConfidence || !worthAsking(text, rules)) return rules;
-  const llm = await geminiJson<LlmUnderstanding>(SYSTEM, `They said: ${JSON.stringify(text)}`, { schema: SCHEMA, temperature: 0, timeoutMs: 6000 });
+  const llm = await geminiJson<LlmUnderstanding>(SYSTEM, `They said: ${JSON.stringify(text)}`, { schema: SCHEMA, temperature: 0, timeoutMs: 9000 });
   if (!llm) return rules;
 
   const need = rules.need ?? (llm.need && NEED_KINDS.includes(llm.need) ? llm.need : undefined);
