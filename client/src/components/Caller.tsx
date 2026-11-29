@@ -43,6 +43,13 @@ export function Caller() {
   useEffect(() => {
     if (s.error === "unsupported" || s.error === "mic-blocked") setShowType(true);
   }, [s.error]);
+  // On a phone the map sits below the request card: bring it into view when the calls start, so the
+  // call lines lighting up are visible. The bottom bar keeps the spoken text and the Stop button.
+  useEffect(() => {
+    if (s.phase !== "swarming" || window.innerWidth >= 1024) return;
+    const id = setTimeout(() => document.getElementById("swarm-map")?.scrollIntoView({ behavior: "smooth", block: "start" }), 600);
+    return () => clearTimeout(id);
+  }, [s.phase]);
 
   const elapsed = startedAt ? Math.max(0, Math.floor(((endedAt ?? now) - startedAt) / 1000)) : 0;
   const origin = s.draft.origin;
@@ -77,9 +84,9 @@ export function Caller() {
       )}
       {s.error && <ErrorBar error={s.error} lang={L} />}
 
-      <main className={`mx-auto grid w-full max-w-[1440px] flex-1 gap-4 px-4 py-4 sm:px-6 lg:grid-cols-[380px_minmax(0,1fr)] wide:grid-cols-[400px_minmax(0,1fr)_340px] ${s.phase !== "idle" ? "pb-28 lg:pb-6" : ""}`}>
+      <main className={`mx-auto grid w-full max-w-[1440px] flex-1 gap-4 px-4 py-4 sm:px-6 items-start lg:grid-cols-[380px_minmax(0,1fr)] wide:grid-cols-[380px_minmax(0,1fr)_minmax(0,1.15fr)] ${s.phase !== "idle" ? "pb-28 lg:pb-6" : ""}`}>
         {/* ---------- Conversation ---------- */}
-        <section aria-label="Conversation" className="flex flex-col gap-4">
+        <section aria-label="Conversation" className="flex flex-col gap-4 lg:row-span-2 wide:row-span-1">
           <div className="rounded-2xl border border-rule bg-paper p-5">
             <div className="min-h-[7.5rem]" aria-live="polite">
               {s.demo && <p className="mb-2 inline-flex rounded-md bg-orange/20 px-2 py-0.5 text-xs font-semibold text-orange-ink">{UI.demoBadge[L]}</p>}
@@ -311,7 +318,13 @@ export function Caller() {
           )}
         </section>
 
+        {/* ---------- Map ---------- */}
+        <section id="swarm-map" aria-label={UI.map[L]} className="relative scroll-mt-20 h-[300px] overflow-hidden rounded-2xl border border-rule sm:h-[360px] lg:col-start-2 lg:row-start-1 wide:col-start-2 wide:row-start-1 wide:sticky wide:top-20 wide:h-[calc(100vh-7rem)] wide:min-h-[560px]">
+          <SwarmMap origin={origin} calls={s.calls} order={s.order} summary={s.summary} wide={s.wide} highlightId={s.route?.placeId} route={s.route?.points} guidePoint={s.guide && s.route?.placeId === s.guide.placeId ? s.route.steps[s.guide.index]?.at : undefined} label={UI.map[L]} onPick={onPick} />
+        </section>
+
         {/* ---------- The chart ---------- */}
+        <div className="min-w-0 lg:col-start-2 lg:row-start-2 wide:col-start-3 wide:row-start-1">
         <Chart
           lang={L}
           calls={s.calls}
@@ -332,11 +345,8 @@ export function Caller() {
           onDirections={c.showDirections}
           onListen={c.listenIn}
         />
+        </div>
 
-        {/* ---------- Map ---------- */}
-        <section aria-label={UI.map[L]} className="relative h-[280px] overflow-hidden rounded-2xl border border-rule sm:h-[340px] lg:col-start-2 wide:col-start-3 wide:row-start-1 wide:h-auto wide:min-h-[560px]">
-          <SwarmMap origin={origin} calls={s.calls} order={s.order} summary={s.summary} wide={s.wide} highlightId={s.route?.placeId} route={s.route?.points} guidePoint={s.guide && s.route?.placeId === s.guide.placeId ? s.route.steps[s.guide.index]?.at : undefined} label={UI.map[L]} onPick={onPick} />
-        </section>
       </main>
 
       {panelPlace && (
