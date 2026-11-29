@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Swarm Caller: pitch deck</title>
+<style>
+  @page { size: 13.333in 7.5in; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; color: #1f2b4d; }
+  .slide { width: 13.333in; height: 7.5in; padding: 0.6in 0.75in; page-break-after: always; position: relative; overflow: hidden; background: #fff; }
+  .slide:last-child { page-break-after: auto; }
+  .navy { background: #1f2b4d; color: #fff; }
+  .kicker { font-size: 13pt; letter-spacing: 0.12em; text-transform: uppercase; color: #e07c05; font-weight: 700; margin: 0 0 8pt; }
+  h1 { font-size: 40pt; line-height: 1.1; margin: 0 0 14pt; }
+  h2 { font-size: 28pt; line-height: 1.15; margin: 0 0 16pt; }
+  h3 { font-size: 15pt; margin: 0 0 6pt; }
+  p, li { font-size: 14.5pt; line-height: 1.42; }
+  ul { margin: 0; padding-left: 1.1em; }
+  li { margin-bottom: 5pt; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45in; }
+  .cols3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.35in; }
+  .card { border: 1.5px solid #d9dce5; border-radius: 12px; padding: 14pt 16pt; }
+  .card p, .card li { font-size: 12.5pt; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5pt; }
+  th { text-align: left; background: #f4f4f2; padding: 6pt 8pt; border-bottom: 2px solid #1f2b4d; }
+  td { padding: 6pt 8pt; border-bottom: 1px solid #d9dce5; vertical-align: top; line-height: 1.32; }
+  .big { font-size: 46pt; font-weight: 800; color: #e07c05; line-height: 1; }
+  .note { position: absolute; bottom: 0.35in; left: 0.75in; right: 0.75in; font-size: 10pt; color: #5a6484; }
+  .navy .note { color: #c9d0e0; }
+  .orange { color: #f7941d; }
+  .tag { display: inline-block; border: 1.5px solid #f7941d; color: #f7941d; border-radius: 6px; padding: 2pt 8pt; font-size: 11pt; font-weight: 700; margin-right: 6pt; }
+</style>
+</head>
+<body>
+
+<!-- 1 -->
+<section class="slide navy">
+  <p class="kicker">Healthcare access · Hackathon submission</p>
+  <h1>Swarm Caller</h1>
+  <p style="font-size:24pt;line-height:1.3;max-width:10.5in">Say one sentence. Swarm Caller phones the 12 nearest hospitals, pharmacies or blood banks at the same time and tells you, out loud, who has the ICU bed, the blood or the medicine you need.</p>
+  <p style="margin-top:24pt">Voice-first in English, Hindi and Kannada · Works on any phone browser · Live: swarm-caller.onrender.com · Code: github.com/nanddiniiiii/Wispr</p>
+  <p class="note">Prototype. The places, distances and routes are real (OpenStreetMap); the phone calls are simulated, and the deck says exactly where.</p>
+</section>
+
+<!-- 2 Problem -->
+<section class="slide">
+  <p class="kicker">The problem</p>
+  <h2>In an emergency, Indian families find a bed by phoning hospitals one at a time</h2>
+  <div class="cols">
+    <div>
+      <ul>
+        <li>There is no live public record of which hospital has a free ICU bed, a ventilator, a blood group in stock or a scarce medicine. The answer only exists on front-desk phone lines.</li>
+        <li>So a relative, often in a noisy corridor or an ambulance, calls one place, hits a busy line or hold music, gets "try later", and calls the next. Each round costs minutes the patient may not have.</li>
+        <li>India has an estimated 2.3 ICU beds per 100,000 people, so beds are scarce and spread thin; the bottleneck is finding one, fast.</li>
+      </ul>
+    </div>
+    <div>
+      <ul>
+        <li>The same happens for O-negative blood, antivenom, rabies vaccine, insulin or an oxygen cylinder.</li>
+        <li>Language makes it harder: desks answer in English, Hindi, Kannada or a mix, and stressed callers mix languages too.</li>
+        <li>Existing bed dashboards (set up during COVID) were state-run, often out of date and hard to use under stress. None of them make the calls for you.</li>
+      </ul>
+    </div>
+  </div>
+  <p class="note">Figures marked "estimated" are public estimates used for sizing, not our own measurements.</p>
+</section>
+
+<!-- 3 Solution -->
+<section class="slide">
+  <p class="kicker">The solution</p>
+  <h2>One sentence in, a ranked spoken answer out, in about a minute</h2>
+  <div class="cols3">
+    <div class="card"><h3>1. You speak</h3><p>"I need an ICU bed with a ventilator near Malleshwaram, my father had a heart attack." English, Hindi, Kannada or a mix. The app reads back what and where, and gives you 3 seconds to say "stop" or correct it.</p></div>
+    <div class="card"><h3>2. It calls 12 places at once</h3><p>The nearest real hospitals, pharmacies or blood banks by road. An AI agent handles each call: busy lines, hold, transfers, questions back ("how old is the patient?"), bad lines and Hindi or Kannada replies.</p></div>
+    <div class="card"><h3>3. It answers out loud</h3><p>"Apollo Hospital, 7 minutes away, has it, ask for Sister Mary." Then "call the first one" reserves it, shows the road route, speaks the turns and gives a handover card with a QR code for the emergency desk.</p></div>
+  </div>
+  <p style="margin-top:18pt"><b>Safety rule built into the code:</b> nothing is shown as "Available" unless a clear reply confirmed it. A garbled "yes" is asked again; if it is still unclear it shows "Maybe, call to confirm".</p>
+</section>
+
+<!-- 4 What's built -->
+<section class="slide">
+  <p class="kicker">What is built and working today</p>
+  <h2>A complete, deployed product, not a mock-up</h2>
+  <div class="cols">
+    <ul>
+      <li><b>Any place in Bangalore</b>: area names, streets, landmarks ("near Manipal hospital Old Airport Road") or GPS.</li>
+      <li><b>Seven needs</b>: ICU, ICU with ventilator, NICU, emergency bed, oxygen, blood by group, and named medicines.</li>
+      <li><b>Real places</b> from OpenStreetMap with real phone numbers where known; ranked by real road time (OSRM).</li>
+      <li><b>Government / Ayushman filter</b>: "sarkari hospital" or "I have an Ayushman card" calls only government and ESI hospitals.</li>
+      <li><b>Live departure-board chart</b>: every call as a row with distance, arrival time, status and the desk's own words as proof.</li>
+    </ul>
+    <ul>
+      <li><b>Family live-share</b>: one link lets relatives in another city watch the calls happen.</li>
+      <li><b>Watch mode</b>: nothing free yet? It re-calls the "maybe later" places every minute and speaks up when one frees.</li>
+      <li><b>Availability memory</b>: answers are shared for 30 minutes, and places that just said "full" are not called again.</li>
+      <li><b>Human desk mode</b>: a real person on a second phone answers as a hospital, by voice, and the same AI reads their answer.</li>
+      <li><b>Installable</b> phone app (PWA, Android package), dark mode, one-command Docker run with no keys.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 5 How it works -->
+<section class="slide">
+  <p class="kicker">How it works</p>
+  <h2>The pipeline, and what is real versus simulated</h2>
+  <table>
+    <tr><th style="width:22%">Stage</th><th>How</th><th style="width:20%">Real or simulated</th></tr>
+    <tr><td>Speech to text</td><td>Sarvam AI (Indian accents, mixed languages, language auto-detected); the browser's recogniser when no key</td><td>Real</td></tr>
+    <tr><td>Understanding</td><td>Rules for need, place, corrections, commands and emergencies, in three languages and scripts; Gemini fills what the rules miss</td><td>Real</td></tr>
+    <tr><td>Finding places</td><td>OpenStreetMap search near the point, filtered to places that offer the need; road times from OSRM</td><td>Real</td></tr>
+    <tr><td>Calling</td><td>12 parallel call state machines: dial, retry, hold, transfer, questions, re-ask, contact name</td><td>Calls simulated (a hidden random outcome per call); desk mode uses a real person</td></tr>
+    <tr><td>Front-desk replies</td><td>Gemini writes every desk's lines for its hidden outcome, in English, Hinglish or Kannada-English; an offline phrase bank without a key</td><td>Simulated, never scripted</td></tr>
+    <tr><td>Reading replies</td><td>Gemini reads replies without seeing the outcome; the rules can veto any "Available" on a bad line or with a "no" in it</td><td>Real</td></tr>
+    <tr><td>Answer and route</td><td>Ranked top 3 spoken in your language (Sarvam or device voices); road route and turn-by-turn directions</td><td>Real (reservation simulated)</td></tr>
+  </table>
+</section>
+
+<!-- 6 Evidence -->
+<section class="slide">
+  <p class="kicker">Does it work? Measured, not claimed</p>
+  <h2>1,008 simulated calls, scored against the hidden truth</h2>
+  <div class="cols">
+    <div>
+      <p><span class="big">99.9%</span><br/>final status correct (1,007 of 1,008 calls) across all seven needs, with holds, transfers, questions and garbled lines.</p>
+      <p><span class="big">0</span><br/>false "Available" results. The single miss was a real bed shown as "Maybe, call to confirm", which is the safe direction.</p>
+    </div>
+    <div>
+      <ul>
+        <li>114 hand-written tests the simulator never produces, in English, Hindi and Kannada script, including traps like "Available? No, sorry." and "We had one free bed but it just got taken."</li>
+        <li>A test that forces the AI to wrongly say "Available" checks the rules' veto every time.</li>
+        <li>Honest limit: the simulator and the rules were written by the same team, so the 99.9% is optimistic; the hand-written tests are the fairer check. Real-world accuracy needs a pilot with partner hospitals.</li>
+      </ul>
+    </div>
+  </div>
+  <p class="note">Reproduce with "npm run eval" and "npm test" (no network or keys needed).</p>
+</section>
+
+<!-- 7 Market -->
+<section class="slide">
+  <p class="kicker">Addressable market</p>
+  <h2>Every family facing an emergency, and the hospitals they call</h2>
+  <div class="cols">
+    <div>
+      <h3>Who uses it</h3>
+      <ul>
+        <li><b>Families and caregivers</b> searching for a bed, blood or a scarce medicine. Free for them, always.</li>
+        <li><b>Ambulance crews and hospital transfer desks</b> who must find a receiving ICU before they move a patient.</li>
+        <li><b>Hospitals, blood banks and pharmacies</b>, who get fewer repeat calls and can post availability by voice.</li>
+        <li><b>Insurers / TPAs and employers</b> who want network hospitals with free capacity, fast.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>How big (estimates for sizing)</h3>
+      <ul>
+        <li>Beachhead: Bangalore, a metro of roughly 1.3 crore people with hundreds of hospitals and blood banks already mapped in OpenStreetMap.</li>
+        <li>Next: India's other metros and tier-2 cities, where the same "phone around" problem exists, with Hindi and Kannada already built and more Indian languages available from the same speech provider.</li>
+        <li>Government schemes such as Ayushman Bharat PM-JAY cover a very large share of the population and depend on knowing which empanelled hospital has capacity: a natural public partner.</li>
+        <li>India has tens of thousands of hospitals; most smaller ones have no live bed system, only a phone.</li>
+      </ul>
+    </div>
+  </div>
+  <p class="note">Population and coverage figures are rounded public estimates for sizing. A pilot would replace them with measured demand (searches per day, places per city).</p>
+</section>
+
+<!-- 8 Dependencies -->
+<section class="slide">
+  <p class="kicker">Third-party dependencies</p>
+  <h2>Every outside service, what it costs, and what happens if it fails</h2>
+  <table>
+    <tr><th style="width:17%">Service</th><th style="width:23%">Used for</th><th style="width:28%">Cost / availability</th><th>Risk and our fallback</th></tr>
+    <tr><td>Google Gemini (flash-lite model)</td><td>Writing simulated desk lines, reading replies, understanding hard requests</td><td>Free tier with per-minute and daily limits; paid use is billed per token (a search uses a few thousand tokens)</td><td>Rate limits or outages: the app pauses Gemini for a minute and the rules take over, so it never stops. Model names change: the app picks an available model automatically.</td></tr>
+    <tr><td>Sarvam AI</td><td>Speech to text and text to speech in Indian English, Hindi, Kannada</td><td>Free starting credits; paid per minute of audio / per character</td><td>Credits run out or API down: the browser's own speech recognition and voices take over.</td></tr>
+    <tr><td>Browser Web Speech (Chrome / Edge)</td><td>Keyless speech fallback</td><td>Free</td><td>Needs Chrome or Edge and internet; typing works everywhere.</td></tr>
+    <tr><td>OpenStreetMap Nominatim</td><td>Place search and nearby hospitals</td><td>Free public server; usage policy of about 1 request per second, not for heavy use</td><td>We queue requests and cache for 6 hours; on failure, built-in demo places. At scale: self-host Nominatim or a paid geocoder.</td></tr>
+    <tr><td>OSRM public server</td><td>Road distances, routes, turn-by-turn steps</td><td>Free demo server with no service guarantee</td><td>Falls back to straight-line estimates. At scale: self-host OSRM on OpenStreetMap data.</td></tr>
+    <tr><td>Render (hosting)</td><td>Live app</td><td>Free tier sleeps when idle (first load about 30 s); paid tiers stay awake</td><td>Docker image runs anywhere.</td></tr>
+    <tr><td>Telephony (next step: Exotel / Twilio)</td><td>Real phone calls</td><td>Per-minute charges; Indian numbers need provider registration</td><td>Only with hospitals that opt in; the Receptionist interface is the single component to swap.</td></tr>
+  </table>
+</section>
+
+<!-- 9 Unit economics -->
+<section class="slide">
+  <p class="kicker">Cost to run</p>
+  <h2>Cheap per search, and free to start</h2>
+  <div class="cols">
+    <ul>
+      <li><b>Today: zero.</b> Everything runs on free tiers or free public services, and the whole product also runs with no keys at all.</li>
+      <li><b>One search with AI on</b> uses about three Gemini requests (one writes the desks' lines, one reads them, a few more read garbled lines) plus a few speech clips. On paid tiers that is a small fraction of a rupee to a few rupees per search.</li>
+      <li><b>Real calls</b> (after hospital partnerships) would be the main cost: 12 short calls per search at per-minute telephony rates. Availability memory cuts this sharply, because recent answers are reused for 30 minutes and "full" places are skipped.</li>
+    </ul>
+    <ul>
+      <li><b>Biggest lever:</b> hospitals posting their own availability by voice from the desk page. Every update means fewer calls for everyone, and the memory grows into the live bed registry India doesn't have.</li>
+      <li><b>Scale costs</b> are predictable: self-hosted maps and routing (one server each), paid hosting, and pay-as-you-go AI and speech.</li>
+    </ul>
+  </div>
+  <p class="note">Exact prices change often; we quote structure (free tier, per-token, per-minute) rather than numbers that may be out of date.</p>
+</section>
+
+<!-- 10 GTM -->
+<section class="slide">
+  <p class="kicker">Go-to-market plan</p>
+  <h2>Start with one city, win the hospitals' front desks, then scale</h2>
+  <div class="cols3">
+    <div class="card"><h3>Phase 1 · 0 to 3 months · Bangalore pilot</h3><ul><li>Sign 10 to 20 hospitals and blood banks (start with government, ESI and charitable ones) to answer automated calls or post availability from the desk page.</li><li>Real calls only to partners; everyone else stays "phone them yourself".</li><li>Distribute through hospital help desks, ambulance operators, patient-support NGOs and resident welfare associations.</li><li>Measure time to find a bed versus manual calling.</li></ul></div>
+    <div class="card"><h3>Phase 2 · 3 to 12 months · Grow the registry</h3><ul><li>Hospitals update beds by voice in seconds; the shared memory becomes a live city bed board.</li><li>Add Tamil, Telugu, Marathi and Bengali (same speech provider).</li><li>Expand to 3 to 5 metros, each with a local partner network.</li><li>Integrate with insurer / TPA network lists.</li></ul></div>
+    <div class="card"><h3>Phase 3 · 12 months+ · Public infrastructure</h3><ul><li>Offer the registry to state health departments and the 108 ambulance network as a capacity feed.</li><li>Align with Ayushman Bharat empanelment so families see covered hospitals with free beds.</li><li>WhatsApp and IVR entry points for people without smartphones.</li></ul></div>
+  </div>
+</section>
+
+<!-- 11 Business model -->
+<section class="slide">
+  <p class="kicker">Business model</p>
+  <h2>Free for families, paid by the institutions that save time</h2>
+  <div class="cols">
+    <ul>
+      <li><b>Families: always free.</b> No account, no payment, no ads in an emergency.</li>
+      <li><b>Hospitals (SaaS):</b> a bed and stock board with voice updates and fewer inbound "is there a bed?" calls; tiered by size.</li>
+      <li><b>Insurers, TPAs and employers (API):</b> real-time capacity in their network hospitals for their members.</li>
+    </ul>
+    <ul>
+      <li><b>Government and ambulance networks (contracts / grants):</b> a city-wide capacity feed and dashboards.</li>
+      <li><b>Why we win:</b> we do not ask hospitals to install software first. We start by calling them the way families already do, then turn every answer into data. Voice-first and multilingual from day one.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 12 Risks -->
+<section class="slide">
+  <p class="kicker">Risks and how we handle them</p>
+  <h2>Being honest about what could go wrong</h2>
+  <table>
+    <tr><th style="width:28%">Risk</th><th>Mitigation</th></tr>
+    <tr><td>Automated calls to hospitals without consent</td><td>Never done. Calls are simulated today; real calls only to opted-in partners, at limited volume, clearly identified as an assistant calling for a family.</td></tr>
+    <tr><td>Wrong "available" sends a family to the wrong place</td><td>Strict rule: clear confirmation only, re-ask on bad lines, rules can veto the AI, every result says "call before you go", proof quote shown on each row.</td></tr>
+    <tr><td>Emergency where minutes matter</td><td>"Not breathing" or "unconscious" triggers "Call 108 now" with a one-tap button before anything else; the search continues in the background.</td></tr>
+    <tr><td>AI or speech provider outage, price change or quota</td><td>Every AI layer is optional with an offline fallback; the product works with zero keys.</td></tr>
+    <tr><td>Map data gaps (missing phones, clinics tagged as hospitals)</td><td>Filters for clinics, labs, dental and eye centres; partners can correct their own listing; self-hosted map data at scale.</td></tr>
+    <tr><td>Privacy</td><td>No accounts, nothing stored about the patient; request text goes to AI providers only when keys are enabled; live-share links expire after 30 minutes.</td></tr>
+  </table>
+</section>
+
+<!-- 13 Close -->
+<section class="slide navy">
+  <p class="kicker">Ask</p>
+  <h1>Twelve calls in the time it takes to make one</h1>
+  <ul style="font-size:17pt;max-width:11in">
+    <li>Working today: live app, real places and routes, three languages, AI desks with a safety veto, measured accuracy.</li>
+    <li>Next: a Bangalore pilot with opted-in hospitals and blood banks, real telephony, and the live availability registry.</li>
+    <li>We are looking for hospital partners, an ambulance or NGO distribution partner, and support for telephony and hosting costs.</li>
+  </ul>
+  <p style="margin-top:22pt">Try it: swarm-caller.onrender.com · Code and evaluation: github.com/nanddiniiiii/Wispr</p>
+  <p class="note">Interface design by Rishabh. Map data © OpenStreetMap contributors (ODbL).</p>
+</section>
+
+</body>
+</html>

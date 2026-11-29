@@ -34,7 +34,7 @@ Swarm Caller is voice-first on both sides:
 | Blood, by group | Blood banks + hospitals | "need AB negative blood in Koramangala" |
 | Medicines | Pharmacies + hospitals | "EpiPen / antivenom / insulin / rabies vaccine near Yelahanka" |
 
-📄 **For judges:** [How it works, stage by stage (real vs simulated)](docs/HOW_IT_WORKS.md) · [Evaluation report (method, results, failures, reproduce)](docs/EVALUATION.md)
+📄 **For judges:** [How it works, stage by stage (real vs simulated)](docs/HOW_IT_WORKS.md) · [Evaluation report (method, results, failures, reproduce)](docs/EVALUATION.md) · [Pitch deck (PDF)](docs/Swarm-Caller-Deck.pdf)
 
 ### What is real and what is simulated
 
