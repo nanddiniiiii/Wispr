@@ -16,7 +16,7 @@ import {
   type SwarmSummary,
   type TranscriptLine,
 } from "@swarm/shared";
-import { listenOnce, stopListening, sttSupported } from "../voice/stt";
+import { finishListening, listenOnce, stopListening, sttSupported } from "../voice/stt";
 import { cancelSpeech, speak, speakPhrase, isSpeaking } from "../voice/tts";
 import { startBargeIn, stopBargeIn } from "../voice/bargeIn";
 import { playChime, playDialBurst, playTick, setSoundsEnabled } from "../voice/sounds";
@@ -327,8 +327,8 @@ export class Controller {
       return;
     }
     if (this.state.micOn) {
-      stopListening();
-      this.set({ micOn: false });
+      // Tapping again means "I've finished speaking": use what was said (don't throw it away).
+      finishListening();
       return;
     }
     const ctx = this.ctxForPhase();

@@ -54,6 +54,14 @@ let abortCurrent: (() => void) | null = null;
 export function stopListening() {
   abortCurrent?.();
   abortCurrent = null;
+  finishCurrent = null;
+}
+
+let finishCurrent: (() => void) | null = null;
+/** The user tapped "done": stop listening and use what they said (unlike stopListening, which discards it). */
+export function finishListening() {
+  if (finishCurrent) finishCurrent();
+  else stopListening();
 }
 
 async function sarvamTranscribe(blob: Blob, diag?: Record<string, unknown>): Promise<{ text: string; lang: Lang; confidence: number | null } | null> {
@@ -98,6 +106,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     let settled = false;
     let heard = false;
     let srText = "";
+    let srAll = ""; // everything shown so far, final + not-yet-final words
     let srConf = 0;
     let srEnded = !SRC;
     let recording = false;
@@ -121,6 +130,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
         /* ignore */
       }
       if (abortCurrent === abort) abortCurrent = null;
+      finishCurrent = null;
     };
     const done = (v: ListenResult | null, err?: Error) => {
       if (settled) return;
@@ -134,6 +144,11 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     };
     const abort = () => done(null);
     abortCurrent = abort;
+    // A tap on the key while listening means "I'm done": count it as speech so the recording is used.
+    finishCurrent = () => {
+      heard = true;
+      finish();
+    };
 
     // Finish: prefer Sarvam's transcript of the recorded audio, fall back to the browser's words.
     const finish = () => {
@@ -145,7 +160,9 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
       } catch {
         /* ignore */
       }
-      const browserResult = (): ListenResult | null => (srText.trim() ? { text: srText.trim(), confidence: srConf > 0 ? srConf : 0.85, via: "browser" } : null);
+      // If the user tapped "done" before the recogniser finalised, use the words it had already shown.
+      const browserText = srText.trim() || srAll.trim();
+      const browserResult = (): ListenResult | null => (browserText ? { text: browserText, confidence: srConf > 0 ? srConf : 0.85, via: "browser" } : null);
       if (!recording || !heard) return done(browserResult());
       recording = false;
       const info = micInfo();
@@ -204,6 +221,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
           } else interim += r[0].transcript;
         }
         srText = final || srText;
+        srAll = (final + " " + interim).trim() || srAll;
         heard = true;
         lastActivity = Date.now();
         opts.onInterim?.((final + " " + interim).trim());

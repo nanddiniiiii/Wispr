@@ -24,7 +24,7 @@ export const UI = {
   intro: t("Tell me what you need (an ICU bed, blood, oxygen or a medicine) and where. I'll phone the 12 nearest places at once.", "बताइए क्या चाहिए (ICU बेड, खून, ऑक्सीजन या दवा) और कहाँ। मैं 12 सबसे नज़दीकी जगहों को एक साथ फ़ोन करूँगा।", "ಏನು ಬೇಕು (ICU ಬೆಡ್, ರಕ್ತ, ಆಕ್ಸಿಜನ್ ಅಥವಾ ಔಷಧಿ), ಎಲ್ಲಿ ಅಂತ ಹೇಳಿ. ಹತ್ತಿರದ 12 ಸ್ಥಳಗಳಿಗೆ ಒಂದೇ ಸಲ ಕರೆ ಮಾಡುತ್ತೇನೆ."),
   you: t("You", "आप", "ನೀವು"),
   tapSpeak: t("Tap and speak", "टैप करके बोलिए", "ಟ್ಯಾಪ್ ಮಾಡಿ ಮಾತನಾಡಿ"),
-  listening: t("Listening… tap to stop", "सुन रहा हूँ… रोकने के लिए टैप करें", "ಕೇಳುತ್ತಿದ್ದೇನೆ… ನಿಲ್ಲಿಸಲು ಟ್ಯಾಪ್ ಮಾಡಿ"),
+  listening: t("Listening… tap when you're done", "सुन रहा हूँ… बोलकर टैप करें", "ಕೇಳುತ್ತಿದ್ದೇನೆ… ಮುಗಿದ ಮೇಲೆ ಟ್ಯಾಪ್ ಮಾಡಿ"),
   interrupt: t("Speaking… talk or tap to interrupt", "बोल रहा हूँ… बीच में बोलें या टैप करें", "ಮಾತನಾಡುತ್ತಿದ್ದೇನೆ… ಮಧ್ಯೆ ಮಾತನಾಡಿ ಅಥವಾ ಟ್ಯಾಪ್ ಮಾಡಿ"),
   demoTitle: t("Watch the guided demo", "गाइडेड डेमो देखें", "ಮಾರ್ಗದರ್ಶಿ ಡೆಮೊ ನೋಡಿ"),
   demoSub: t("About a minute, sound on, no mic needed", "लगभग एक मिनट, आवाज़ चालू, माइक नहीं चाहिए", "ಸುಮಾರು ಒಂದು ನಿಮಿಷ, ಧ್ವನಿ ಆನ್, ಮೈಕ್ ಬೇಡ"),

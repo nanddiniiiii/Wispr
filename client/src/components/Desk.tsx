@@ -3,7 +3,7 @@ import { io, type Socket } from "socket.io-client";
 import type { ClientToServer, Lang, NeedKind, ServerToClient } from "@swarm/shared";
 import { Phone } from "lucide-react";
 import { LangTabs } from "./ui";
-import { listenOnce, stopListening, sttSupported } from "../voice/stt";
+import { finishListening, listenOnce, stopListening, sttSupported } from "../voice/stt";
 import { cancelSpeech, speak } from "../voice/tts";
 import { MicButton } from "./MicButton";
 
@@ -199,8 +199,8 @@ export function Desk() {
                   speaking={false}
                   onTap={async () => {
                     if (updateMic) {
-                      stopListening();
-                      return setUpdateMic(false);
+                      finishListening(); // "done": use what was said
+                      return;
                     }
                     setUpdateMic(true);
                     setUpdateMsg("");
@@ -268,8 +268,7 @@ export function Desk() {
               onTap={() => {
                 if (speaking) cancelSpeech();
                 else if (micOn) {
-                  stopListening();
-                  setMicOn(false);
+                  finishListening(); // "done": use what was said
                 } else void listenReply();
               }}
             />
