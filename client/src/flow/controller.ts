@@ -19,15 +19,17 @@ import { startBargeIn, stopBargeIn } from "../voice/bargeIn";
 import { playChime, playDialBurst, playTick, setSoundsEnabled } from "../voice/sounds";
 import { SAY, join, shown, summaryPhrase, type Phrase } from "../lib/phrases";
 
-export type Phase = "idle" | "listening" | "askNeed" | "askArea" | "confirming" | "swarming" | "summary" | "holding" | "done";
-type Ctx = "request" | "need" | "area" | "confirm" | "command" | "yesno" | "swarm";
+export type Phase = "idle" | "listening" | "askNeed" | "askMedicine" | "askArea" | "confirming" | "swarming" | "summary" | "holding" | "done";
+type Ctx = "request" | "need" | "medicine" | "area" | "confirm" | "command" | "yesno" | "swarm";
 
 export interface Understanding {
   need?: NeedKind;
   needDetail?: string;
   areaId?: string;
   placeText?: string;
+  placeNative?: string;
   nearMe: boolean;
+  ambulance: boolean;
   rejectedAreaId?: string;
   condition?: string;
   patientAge?: number;
@@ -76,7 +78,11 @@ export interface UIState {
   route?: { placeId: string; points: [number, number][] };
   panel?: "directions" | "share";
   panelPlaceId?: string;
-  question?: "wider" | "callNext";
+  question?: "wider" | "callNext" | "reserve";
+  /** A "Maybe" place being called again. */
+  recheckingId?: string;
+  /** Private code that pairs this device with its own desk-mode phone(s). */
+  deskCode: string;
   nextOption?: RankedOption;
   error?: "mic-blocked" | "unsupported" | "network" | "server";
   testMode: boolean;
@@ -113,8 +119,23 @@ const initial = (): UIState => ({
   connected: false,
   sounds: true,
   demo: false,
+  deskCode: deskCodeOnce(),
   error: sttSupported ? undefined : "unsupported",
 });
+
+/** A short private code for desk pairing, kept for this device so a desk link keeps working after reloads. */
+function deskCodeOnce(): string {
+  const make = () => Array.from({ length: 5 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
+  try {
+    const saved = localStorage.getItem("swarm-desk-code");
+    if (saved && /^[A-Z0-9]{4,8}$/.test(saved)) return saved;
+    const c = make();
+    localStorage.setItem("swarm-desk-code", c);
+    return c;
+  } catch {
+    return make();
+  }
+}
 
 export const DEMO_REQUEST = "I need an ICU bed with a ventilator near Malleshwaram, my father had a heart attack";
 
@@ -138,14 +159,18 @@ export class Controller {
   private token = 0;
   private silenceCount = 0;
   private holdWaiter?: (r: { kept: boolean | null; transcript: TranscriptLine[] }) => void;
+  private recheckWaiter?: (c: CallState | null) => void;
   private countdownTimer?: number;
   private lastPhrase?: Phrase;
   /** A place mentioned before we knew what was needed ("I need help near Jayanagar"). */
-  private pendingPlace?: Pick<Understanding, "areaId" | "placeText" | "nearMe">;
+  private pendingPlace?: Pick<Understanding, "areaId" | "placeText" | "placeNative" | "nearMe">;
 
   constructor() {
     this.socket = io({ transports: ["websocket", "polling"] });
-    this.socket.on("connect", () => this.set({ connected: true }));
+    this.socket.on("connect", () => {
+      this.set({ connected: true });
+      this.socket.emit("caller:hello", { deskCode: this.state.deskCode });
+    });
     this.socket.on("disconnect", () => this.set({ connected: false }));
     this.socket.on("desks:online", ({ count }) => this.set({ desksOnline: count }));
     this.socket.on("swarm:started", ({ swarmId, calls, source }) => {
@@ -177,6 +202,9 @@ export class Controller {
     this.socket.on("hold:result", (r) => {
       if (r.swarmId === this.state.swarmId) this.holdWaiter?.(r);
     });
+    this.socket.on("recheck:result", (r) => {
+      if (r.swarmId === this.state.swarmId) this.recheckWaiter?.(r.call);
+    });
   }
 
   // ---------- store plumbing ----------
@@ -194,6 +222,8 @@ export class Controller {
   /** Show the phrase in the user's language and speak it (native voice if the device has one). */
   private async say(ph: Phrase, opts: { slow?: boolean } = {}) {
     this.lastPhrase = ph;
+    // While calls run, the mic listens for "stop"; pause it so it doesn't hear the app's own voice.
+    if (this.state.phase === "swarming" && this.state.micOn) stopListening();
     this.set({ appSaid: shown(ph, this.state.lang), speaking: true });
     if (this.state.interruptByVoice) void startBargeIn(() => cancelSpeech());
     await speakPhrase(ph, this.state.lang, { rate: opts.slow ? 0.85 : 1.02 });
@@ -310,6 +340,11 @@ export class Controller {
     stopListening();
     cancelSpeech();
     this.set({ draft: { ...this.state.draft, need, needDetail: undefined } });
+    if (need === "MEDICINE") {
+      this.set({ phase: "askMedicine" });
+      void this.say(SAY.whichMedicine).then(() => this.listen("medicine"));
+      return;
+    }
     const place = this.pendingPlace;
     this.pendingPlace = undefined;
     if (place && (place.areaId || place.placeText || place.nearMe)) return void this.locateAndConfirm(place);
@@ -331,7 +366,17 @@ export class Controller {
     void this.runCommand({ command: cmd, optionIndex });
   };
 
-  setChipLang = (l: Lang) => this.set({ chipLang: l, lang: l, appSaid: this.lastPhrase ? shown(this.lastPhrase, l) : "" });
+  setChipLang = (l: Lang) => {
+    const wasListening = this.state.micOn;
+    this.set({ chipLang: l, lang: l, appSaid: this.lastPhrase ? shown(this.lastPhrase, l) : "" });
+    if (wasListening) {
+      // Restart the recogniser in the new language straight away.
+      const ctx = this.ctxForPhase();
+      this.token++;
+      stopListening();
+      setTimeout(() => void this.listen(ctx, ctx === "confirm" ? 3000 : 8000), 200);
+    }
+  };
   toggleTestMode = () => this.set({ testMode: !this.state.testMode });
   toggleInterrupt = () => this.set({ interruptByVoice: !this.state.interruptByVoice });
   closePanel = () => this.set({ panel: undefined });
@@ -350,7 +395,7 @@ export class Controller {
     if (this.state.swarmId && this.state.phase === "swarming") this.socket.emit("swarm:stop", { swarmId: this.state.swarmId });
     const s = this.state;
     this.pendingPlace = undefined;
-    const keep = { chipLang: s.chipLang, lang: s.chipLang, testMode: s.testMode, interruptByVoice: s.interruptByVoice, desksOnline: s.desksOnline, connected: s.connected, sounds: s.sounds };
+    const keep = { chipLang: s.chipLang, lang: s.chipLang, testMode: s.testMode, interruptByVoice: s.interruptByVoice, desksOnline: s.desksOnline, connected: s.connected, sounds: s.sounds, deskCode: s.deskCode };
     this.state = { ...initial(), ...keep };
     this.listeners.forEach((l) => l());
   };
@@ -378,6 +423,8 @@ export class Controller {
     switch (this.state.phase) {
       case "askNeed":
         return "need";
+      case "askMedicine":
+        return "medicine";
       case "askArea":
         return "area";
       case "confirming":
@@ -396,7 +443,7 @@ export class Controller {
     if (ctx === "confirm") return this.startSwarm(); // nobody objected within 3 seconds
     if (ctx === "swarm") return; // quiet during calls is fine
     this.silenceCount++;
-    const prompt = ctx === "area" ? SAY.whichArea : ctx === "need" ? SAY.whatNeed : ctx === "command" ? SAY.nextPrompt : ctx === "yesno" ? null : SAY.hint;
+    const prompt = ctx === "area" ? SAY.whichArea : ctx === "need" ? SAY.whatNeed : ctx === "medicine" ? SAY.whichMedicine : ctx === "command" ? SAY.nextPrompt : ctx === "yesno" ? null : SAY.hint;
     if (this.silenceCount === 1) {
       await this.say(join(SAY.repeatSlow, prompt ?? this.lastPhrase ?? SAY.hint), { slow: true });
       return this.listen(ctx);
@@ -407,12 +454,23 @@ export class Controller {
   }
 
   private async handle(text: string, confidence: number, ctx: Ctx): Promise<void> {
-    const u = await this.post<Understanding>("/api/understand", { text, confidence });
+    // Tell the server what we just asked, so a bare reply ("Malleshwaram", "amlodipine") is read correctly.
+    const expect = ctx === "medicine" ? "medicine" : ctx === "need" || ctx === "request" ? undefined : "area";
+    const u = await this.post<Understanding>("/api/understand", { text, confidence, expect });
     if (!u) return;
     if (u.lang !== "en") this.set({ lang: u.lang });
     if (u.emergency && !this.state.emergency) {
       this.set({ emergency: true });
       await this.say(SAY.emergency);
+    } else if (u.ambulance) {
+      // We don't dispatch ambulances: point to 108 at once, then keep helping.
+      this.set({ emergency: true });
+      await this.say(SAY.ambulance);
+      if (!u.need && !u.areaId && !u.placeText && !u.nearMe && !this.state.draft.need) {
+        this.set({ phase: "askNeed" });
+        await this.say(SAY.whatNeed);
+        return this.listen("need");
+      }
     }
     if (u.command === "STOP" && (ctx === "swarm" || ctx === "confirm")) return this.stopSwarm(ctx);
 
@@ -420,6 +478,7 @@ export class Controller {
     switch (ctx) {
       case "request":
       case "need":
+      case "medicine":
       case "area":
         return this.takeRequest(u);
       case "confirm":
@@ -460,12 +519,24 @@ export class Controller {
         patientAge: u.patientAge ?? d.patientAge,
       },
     });
+    // Couldn't hear clearly and nothing useful came through: ask to repeat, don't guess.
+    if (u.lowConfidence && !u.need && !u.areaId && !u.placeText && !u.nearMe && !u.command) {
+      await this.say(SAY.noisyAgain);
+      return this.listen(this.ctxForPhase());
+    }
     // Vague request ("I need help"): ask what is needed instead of guessing. Keep any place they gave.
     if (!this.state.draft.need) {
-      if (u.areaId || u.placeText || u.nearMe) this.pendingPlace = { areaId: u.areaId, placeText: u.placeText, nearMe: u.nearMe };
+      if (u.areaId || u.placeText || u.nearMe) this.pendingPlace = { areaId: u.areaId, placeText: u.placeText, placeNative: u.placeNative, nearMe: u.nearMe };
       this.set({ phase: "askNeed" });
       await this.say(SAY.whatNeed);
       return this.listen("need");
+    }
+    // "Medicine" without a name: ask which one (keep the place for after).
+    if (this.state.draft.need === "MEDICINE" && !this.state.draft.needDetail) {
+      if (u.areaId || u.placeText || u.nearMe) this.pendingPlace = { areaId: u.areaId, placeText: u.placeText, placeNative: u.placeNative, nearMe: u.nearMe };
+      this.set({ phase: "askMedicine" });
+      await this.say(SAY.whichMedicine);
+      return this.listen("medicine");
     }
     const place = u.areaId || u.placeText || u.nearMe ? u : this.pendingPlace;
     this.pendingPlace = undefined;
@@ -482,7 +553,7 @@ export class Controller {
   }
 
   /** Turn "near me" / a known area / any place name into map coordinates, then confirm. */
-  private async locateAndConfirm(u: Pick<Understanding, "areaId" | "placeText" | "nearMe">): Promise<void> {
+  private async locateAndConfirm(u: Pick<Understanding, "areaId" | "placeText" | "nearMe"> & { placeNative?: string }): Promise<void> {
     const t = ++this.token;
     this.set({ locating: true });
     let body: Record<string, unknown>;
@@ -499,7 +570,7 @@ export class Controller {
       body = { areaId: u.areaId };
     } else {
       void this.say(SAY.finding(u.placeText!));
-      body = { text: u.placeText };
+      body = { text: u.placeText, native: u.placeNative };
     }
     const r = await this.post<LocateResult>("/api/locate", body);
     if (t !== this.token) return;
@@ -547,6 +618,8 @@ export class Controller {
       lang: this.state.lang,
       wide,
       seed: this.state.testMode ? 20261130 : undefined,
+      deskCode: this.state.deskCode,
+      demo: this.state.demo,
     });
     void this.swarmListenLoop();
   }
@@ -620,6 +693,7 @@ export class Controller {
     const options = s.summary?.options ?? [];
     switch (u.command) {
       case "YES":
+        if (s.question === "reserve" && s.nextOption) return this.hold(s.nextOption);
         if (s.question === "wider") return this.searchWider();
         if (s.question === "callNext" && s.nextOption) return this.hold(s.nextOption);
         if (options[0]) return this.hold(options[0]);
@@ -631,7 +705,7 @@ export class Controller {
       case "CALL_FIRST":
       case "CALL_NUMBER": {
         const o = options[u.optionIndex ?? 0] ?? options[0];
-        if (o) return this.hold(o);
+        if (o) return o.status === "AVAILABLE" ? this.hold(o) : this.recheck(o);
         return;
       }
       case "WIDER":
@@ -657,6 +731,41 @@ export class Controller {
         await this.say(SAY.nextPrompt, { slow: true });
         return this.listen(s.question ? "yesno" : "command");
     }
+  }
+
+  /** Public: the "Call again" button on a Maybe result. */
+  callAgain = (o: RankedOption) => {
+    stopListening();
+    cancelSpeech();
+    void (o.status === "AVAILABLE" ? this.hold(o) : this.recheck(o));
+  };
+
+  /** Call a "Maybe" place again and ask if it is available now. */
+  private async recheck(option: RankedOption): Promise<void> {
+    const name = option.place.name;
+    this.set({ phase: "holding", recheckingId: option.placeId, question: undefined });
+    await this.say(SAY.rechecking(name));
+    const call = await new Promise<CallState | null>((resolve) => {
+      this.recheckWaiter = resolve;
+      this.socket.emit("recheck:request", { swarmId: this.state.swarmId!, placeId: option.placeId });
+      setTimeout(() => resolve(null), 45_000);
+    });
+    this.recheckWaiter = undefined;
+    this.set({ recheckingId: undefined, phase: "summary" });
+    if (!call) {
+      await this.say(SAY.unconfirmed);
+      return this.listen("command");
+    }
+    const updated: RankedOption = { ...option, status: call.status, note: call.note, timeHint: call.timeHint, contact: call.contact ?? option.contact };
+    const options = (this.state.summary?.options ?? []).map((o) => (o.placeId === option.placeId ? updated : o));
+    this.set({ calls: { ...this.state.calls, [call.placeId]: call }, summary: this.state.summary ? { ...this.state.summary, options } : undefined });
+    if (call.status === "AVAILABLE") {
+      this.set({ question: "reserve", nextOption: updated });
+      await this.say(SAY.nowAvailable(name));
+      return this.listen("yesno");
+    }
+    await this.say(call.status === "FULL" ? SAY.nowFull(name) : SAY.stillMaybe(name));
+    return this.listen("command");
   }
 
   private async searchWider(): Promise<void> {

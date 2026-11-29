@@ -6,7 +6,7 @@ import { SwarmMap } from "./SwarmMap";
 import { HospitalCard } from "./HospitalCard";
 import { STATUS_UI, directionsUrl } from "../lib/status";
 import { useInstall } from "../lib/install";
-import { EXAMPLES, STATUS_LABEL, UI, fmt } from "../lib/i18n";
+import { EXAMPLES, REAL_TABLE, SETTINGS, STATUS_LABEL, UI, conditionText, fmt, noteText } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
 
 
@@ -105,7 +105,7 @@ export function Caller() {
                 {s.draft.need && <Chip>{NEED_SHORT[s.draft.need][L]}{s.draft.needDetail ? `: ${s.draft.needDetail}` : ""}</Chip>}
                 {origin && <Chip>📍 {origin.label}</Chip>}
                 {s.locating && <Chip>📍 …</Chip>}
-                {s.draft.condition && <Chip>{s.draft.condition}</Chip>}
+                {s.draft.condition && <Chip>{conditionText(s.draft.condition, L)}</Chip>}
                 {s.draft.patientAge && <Chip>{s.draft.patientAge} {L === "hi" ? "साल" : L === "kn" ? "ವರ್ಷ" : "yrs"}</Chip>}
               </div>
             )}
@@ -146,6 +146,19 @@ export function Caller() {
                     {(["ICU", "ICU_VENTILATOR", "ER", "NICU", "OXYGEN", "BLOOD", "MEDICINE"] as NeedKind[]).map((n) => (
                       <button key={n} onClick={() => c.pickNeed(n)} className="rounded-full border border-brand px-3 py-1.5 text-sm font-medium text-brand hover:bg-brand-soft">
                         {NEED_SHORT[n][L]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {s.phase === "askMedicine" && (
+                <div>
+                  <p className="mb-2 text-center text-xs font-medium text-ink-soft">{SETTINGS.whichMedicine[L]}</p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {["EpiPen (adrenaline)", "Snake antivenom", "Insulin", "Rabies vaccine", "Salbutamol inhaler", "Paracetamol"].map((m) => (
+                      <button key={m} onClick={() => c.submitText(m)} className="rounded-full border border-brand px-3 py-1.5 text-sm font-medium text-brand hover:bg-brand-soft">
+                        {m}
                       </button>
                     ))}
                   </div>
@@ -194,6 +207,8 @@ export function Caller() {
                   lang={L}
                   options={s.summary.options}
                   holdId={s.holdTarget?.placeId}
+                  recheckingId={s.recheckingId}
+                  onCallAgain={(o) => c.callAgain(o)}
                   holdResult={s.holdResult?.kept}
                   holding={s.phase === "holding"}
                   question={s.question}
@@ -291,7 +306,7 @@ export function Caller() {
       </main>
 
       {s.panel === "directions" && s.panelPlaceId && panelPlace && <DirectionsPanel lang={L} place={panelPlace} route={s.route?.placeId === s.panelPlaceId} contact={s.summary?.options.find((o) => o.placeId === s.panelPlaceId)?.contact} onClose={c.closePanel} />}
-      {deskHelp && <DeskHelp lang={L} desks={s.desksOnline} onClose={() => setDeskHelp(false)} />}
+      {deskHelp && <DeskHelp lang={L} code={s.deskCode} desks={s.desksOnline} onClose={() => setDeskHelp(false)} />}
       {s.panel === "share" && s.summary && <SharePanel lang={L} options={s.summary.options} onClose={c.closePanel} />}
 
       {s.phase !== "idle" && (
@@ -364,20 +379,20 @@ function Header(p: { lang: Lang; onLang: (l: Lang) => void; testMode: boolean; o
             </button>
             {open && (
               <div className="absolute right-0 mt-2 w-72 space-y-3 rounded-xl border border-line bg-card p-4 text-sm shadow-lg">
-                <Toggle on={p.testMode} onClick={p.onTest} title="Test Mode" desc="Fixed random seed: every run gives the same calls. Busy lines retry after 8 s." />
+                <Toggle on={p.testMode} onClick={p.onTest} title={SETTINGS.testTitle[p.lang]} desc={SETTINGS.testDesc[p.lang]} />
                 <p className="rounded-lg bg-paper p-2 text-xs text-ink-soft">
                   <b className="text-ink">{UI.langLabel[p.lang]}:</b> {UI.langHelp[p.lang]}
                 </p>
-                <Toggle on={theme === "dark"} onClick={toggle} title={UI.theme[p.lang]} desc="Easier on the eyes at night. Remembered on this device." />
-                <Toggle on={p.sounds} onClick={p.onSounds} title="Sounds" desc="Dial tones while calling, and a chime when a bed is found." />
+                <Toggle on={theme === "dark"} onClick={toggle} title={UI.theme[p.lang]} desc={SETTINGS.themeDesc[p.lang]} />
+                <Toggle on={p.sounds} onClick={p.onSounds} title={SETTINGS.soundsTitle[p.lang]} desc={SETTINGS.soundsDesc[p.lang]} />
                 {canInstall && (
-                  <button onClick={() => void install()} className="w-full rounded-lg bg-brand px-3 py-2 text-xs font-semibold text-white">Install Swarm Caller as an app</button>
+                  <button onClick={() => void install()} className="w-full rounded-lg bg-brand px-3 py-2 text-xs font-semibold text-white">{SETTINGS.installLong[p.lang]}</button>
                 )}
-                <Toggle on={p.interrupt} onClick={p.onInterrupt} title="Interrupt by voice" desc="Start talking to cut the app off. Use earphones so it doesn't hear itself." />
-                <a href="/desk" target="_blank" rel="noreferrer" className="block rounded-lg bg-brand-soft px-3 py-2 text-xs font-semibold text-brand">
-                  Open a hospital desk ↗ <span className="font-normal">({p.desks} online)</span>
-                  <span className="block font-normal text-ink-soft">Answer the AI's call yourself, by voice, from any phone.</span>
-                </a>
+                <Toggle on={p.interrupt} onClick={p.onInterrupt} title={SETTINGS.interruptTitle[p.lang]} desc={SETTINGS.interruptDesc[p.lang]} />
+                <p className="rounded-lg bg-brand-soft px-3 py-2 text-xs font-semibold text-brand">
+                  📱 {UI.deskTitle[p.lang]} <span className="font-normal">({p.desks})</span>
+                  <span className="block font-normal text-ink-soft">{UI.deskSub[p.lang]}</span>
+                </p>
               </div>
             )}
           </div>
@@ -434,7 +449,9 @@ function Summary(p: {
   holdId?: string;
   holdResult?: boolean | null;
   holding: boolean;
-  question?: "wider" | "callNext";
+  question?: "wider" | "callNext" | "reserve";
+  recheckingId?: string;
+  onCallAgain: (o: RankedOption) => void;
   nextName?: string;
   elapsed: number;
   replied: number;
@@ -468,20 +485,21 @@ function Summary(p: {
                 <p className="mt-1 text-sm">
                   {o.status === "AVAILABLE"
                     ? `${UI.bedFree[L]}${o.contact ? ` ${UI.askFor[L]} ${o.contact}` : ""}`
-                    : L === "en"
-                      ? (o.note ?? `May have it ${o.timeHint ?? "later"}`)
+                    : o.note
+                      ? noteText(o.note, L)
                       : UI.mayLater[L]}
                 </p>
               </div>
               <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ui.cls}`}>{STATUS_LABEL[o.status][L]}</span>
             </div>
+            {p.recheckingId === o.placeId && <p className="mt-2 text-sm font-semibold text-call">{SETTINGS.rechecking[L]}</p>}
             {isHold && (
               <p className={`mt-2 text-sm font-semibold ${p.holding ? "text-call" : p.holdResult ? "text-ok" : "text-bad"}`}>
                 {p.holding ? UI.holdingNow[L] : p.holdResult ? UI.held[L] : p.holdResult === false ? UI.taken[L] : UI.unconfirmed[L]}
               </p>
             )}
             <div className="mt-2 flex gap-2">
-              <button disabled={p.holding} onClick={() => p.onCall(i)} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+              <button disabled={p.holding} onClick={() => (o.status === "AVAILABLE" ? p.onCall(i) : p.onCallAgain(o))} className="rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
                 {o.status === "AVAILABLE" ? UI.holdBed[L] : UI.callAgain[L]}
               </button>
               {h.phone && (
@@ -498,7 +516,7 @@ function Summary(p: {
       })}
       {p.question && (
         <div className="rounded-xl border border-brand bg-brand-soft p-3 text-sm">
-          <p className="font-semibold">{p.question === "callNext" && p.nextName ? fmt.callQ(L, p.nextName) : UI.widerQ[L]}</p>
+          <p className="font-semibold">{p.question === "reserve" && p.nextName ? SETTINGS.reserveQ(L, p.nextName) : p.question === "callNext" && p.nextName ? fmt.callQ(L, p.nextName) : UI.widerQ[L]}</p>
           <div className="mt-2 flex gap-2">
             <button onClick={p.onYes} className="rounded-md bg-brand px-4 py-1.5 font-semibold text-white">
               {UI.yes[L]}
@@ -607,32 +625,32 @@ function HowItWorks({ lang }: { lang: Lang }) {
         <p className="text-xs font-bold text-ok">{UI.testedTitle[lang]}</p>
         <p className="mt-1 text-xs text-ink">{UI.testedBody[lang]}</p>
         <a href="https://github.com/nanddiniiiii/Wispr/blob/main/docs/EVALUATION.md" target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-semibold text-brand underline">
-          Evaluation report: method, failures, how to reproduce ↗
+          {SETTINGS.evalLink[lang]}
         </a>
       </div>
       <details className="mt-3 rounded-xl border border-line p-3 text-xs">
         <summary className="cursor-pointer font-bold">{UI.underTitle[lang]}</summary>
         <table className="mt-2 w-full text-left">
           <tbody className="align-top [&_td]:py-1 [&_td]:pr-2">
-            <tr><td className="font-semibold">Speech → text</td><td>Your browser's speech recogniser (on your phone)</td><td className="text-ok">Real</td></tr>
-            <tr><td className="font-semibold">Understanding</td><td>Rules on our server: need, blood group, medicine, place, corrections, language</td><td className="text-ok">Real</td></tr>
-            <tr><td className="font-semibold">Finding places</td><td>OpenStreetMap (Nominatim): any locality; nearby hospitals, pharmacies, blood banks</td><td className="text-ok">Real</td></tr>
-            <tr><td className="font-semibold">Distances & routes</td><td>OSRM road routing</td><td className="text-ok">Real</td></tr>
-            <tr><td className="font-semibold">Phone calls</td><td>12 calls in parallel on our server; front desks are simulated (or a person in desk mode)</td><td className="text-maybe">Simulated</td></tr>
-            <tr><td className="font-semibold">Reading replies</td><td>Classifier on our server reads only the words + speech confidence</td><td className="text-ok">Real</td></tr>
-            <tr><td className="font-semibold">App's voice</td><td>Your device's text-to-speech</td><td className="text-ok">Real</td></tr>
+            {REAL_TABLE.map((r) => (
+              <tr key={r.stage.en}>
+                <td className="font-semibold">{r.stage[lang]}</td>
+                <td>{r.where[lang]}</td>
+                <td className={r.real ? "text-ok" : "text-maybe"}>{r.real ? SETTINGS.real[lang] : SETTINGS.simulated[lang]}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
         <a href="https://github.com/nanddiniiiii/Wispr/blob/main/docs/HOW_IT_WORKS.md" target="_blank" rel="noreferrer" className="mt-1 inline-block font-semibold text-brand underline">
-          Full technical walkthrough ↗
+          {SETTINGS.walkthrough[lang]}
         </a>
       </details>
     </div>
   );
 }
 
-function DeskHelp({ lang, desks, onClose }: { lang: Lang; desks: number; onClose: () => void }) {
-  const url = `${window.location.origin}/desk`;
+function DeskHelp({ lang, code, desks, onClose }: { lang: Lang; code: string; desks: number; onClose: () => void }) {
+  const url = `${window.location.origin}/desk/${code}`;
   const steps: Record<Lang, string[]> = {
     en: [
       `On a second phone, open ${url} in Chrome and allow the microphone. Keep it open.`,
@@ -660,14 +678,18 @@ function DeskHelp({ lang, desks, onClose }: { lang: Lang; desks: number; onClose
           <li key={st}>{st}</li>
         ))}
       </ol>
-      <p className={`mt-3 rounded-lg px-3 py-2 text-xs font-semibold ${desks ? "bg-ok-soft text-ok" : "bg-paper text-ink-soft"}`}>
+      <p className="mt-3 rounded-lg bg-paper px-3 py-2 text-center text-sm">
+        Pairing code <b className="ml-1 font-mono text-lg tracking-widest">{code}</b>
+        <span className="block text-xs text-ink-soft">Only your searches ring desks with this code.</span>
+      </p>
+      <p className={`mt-2 rounded-lg px-3 py-2 text-xs font-semibold ${desks ? "bg-ok-soft text-ok" : "bg-paper text-ink-soft"}`}>
         {desks ? `✓ ${desks} desk${desks > 1 ? "s" : ""} connected and ready` : "No desk connected yet"}
       </p>
       <div className="mt-3 flex gap-2">
         <button onClick={() => void navigator.clipboard?.writeText(url)} className="flex-1 rounded-lg border border-line py-2 text-sm font-semibold">
           Copy desk link
         </button>
-        <a href="/desk" target="_blank" rel="noreferrer" className="flex-1 rounded-lg bg-brand py-2 text-center text-sm font-semibold text-white">
+        <a href={`/desk/${code}`} target="_blank" rel="noreferrer" className="flex-1 rounded-lg bg-brand py-2 text-center text-sm font-semibold text-white">
           Open desk here ↗
         </a>
       </div>

@@ -166,3 +166,81 @@ export const fmt = {
   callQ: (l: Lang, name: string) => ({ en: `Call ${name}?`, hi: `${name} को कॉल करें?`, kn: `${name} ಗೆ ಕರೆ ಮಾಡಲೇ?` })[l],
   kmMin: (l: Lang, km: number, min: number) => ({ en: `${km} km · ~${min} min`, hi: `${km} किमी · ~${min} मिनट`, kn: `${km} ಕಿಮೀ · ~${min} ನಿಮಿಷ` })[l],
 };
+
+// ---- Server notes, conditions, settings and the "what's real" table, in all three languages ----
+
+const NOTES: [RegExp, (m: RegExpMatchArray) => Record<Lang, string>][] = [
+  [/^May have it in about (\d+) hours?$/, (m) => ({ en: m[0], hi: `लगभग ${m[1]} घंटे में मिल सकता है`, kn: `ಸುಮಾರು ${m[1]} ಗಂಟೆಯಲ್ಲಿ ಸಿಗಬಹುದು` })],
+  [/^May have it later$/, (m) => ({ en: m[0], hi: "बाद में मिल सकता है", kn: "ನಂತರ ಸಿಗಬಹುದು" })],
+  [/^Unclear reply/, (m) => ({ en: "Unclear reply, line was bad. Call to confirm.", hi: "जवाब साफ़ नहीं था, लाइन ख़राब थी। पुष्टि के लिए कॉल करें।", kn: "ಉತ್ತರ ಸ್ಪಷ್ಟವಿರಲಿಲ್ಲ, ಲೈನ್ ಸರಿಯಿರಲಿಲ್ಲ. ಖಚಿತಪಡಿಸಲು ಕರೆ ಮಾಡಿ." })],
+  [/^Only an HDU bed free$/, () => ({ en: "Only an HDU bed free", hi: "सिर्फ़ HDU बेड खाली है", kn: "HDU ಬೆಡ್ ಮಾತ್ರ ಖಾಲಿ" })],
+  [/^Only a general ward bed free$/, () => ({ en: "Only a general ward bed free", hi: "सिर्फ़ जनरल वार्ड बेड खाली है", kn: "ಜನರಲ್ ವಾರ್ಡ್ ಬೆಡ್ ಮಾತ್ರ ಖಾಲಿ" })],
+  [/^Only an adult ICU bed free$/, () => ({ en: "Only an adult ICU bed free", hi: "सिर्फ़ वयस्क ICU बेड खाली है", kn: "ವಯಸ್ಕರ ICU ಬೆಡ್ ಮಾತ್ರ ಖಾಲಿ" })],
+  [/^ICU bed free, but no ventilator$/, () => ({ en: "ICU bed free, but no ventilator", hi: "ICU बेड खाली है, पर वेंटिलेटर नहीं", kn: "ICU ಬೆಡ್ ಇದೆ, ಆದರೆ ವೆಂಟಿಲೇಟರ್ ಇಲ್ಲ" })],
+  [/^Only an observation bed free$/, () => ({ en: "Only an observation bed free", hi: "सिर्फ़ ऑब्ज़र्वेशन बेड खाली है", kn: "ಅಬ್ಸರ್ವೇಶನ್ ಬೆಡ್ ಮಾತ್ರ ಖಾಲಿ" })],
+  [/^Only an oxygen concentrator/, () => ({ en: "Only an oxygen concentrator, no cylinder", hi: "सिर्फ़ ऑक्सीजन कंसन्ट्रेटर, सिलेंडर नहीं", kn: "ಆಕ್ಸಿಜನ್ ಕಾನ್ಸಂಟ್ರೇಟರ್ ಮಾತ್ರ, ಸಿಲಿಂಡರ್ ಇಲ್ಲ" })],
+  [/^Only a small portable cylinder$/, () => ({ en: "Only a small portable cylinder", hi: "सिर्फ़ छोटा पोर्टेबल सिलेंडर", kn: "ಸಣ್ಣ ಪೋರ್ಟಬಲ್ ಸಿಲಿಂಡರ್ ಮಾತ್ರ" })],
+  [/^Only platelets/, () => ({ en: "Only platelets, no whole blood", hi: "सिर्फ़ प्लेटलेट्स, पूरा खून नहीं", kn: "ಪ್ಲೇಟ್‌ಲೆಟ್ ಮಾತ್ರ, ಪೂರ್ಣ ರಕ್ತ ಇಲ್ಲ" })],
+  [/^Has a different blood group$/, () => ({ en: "Has a different blood group", hi: "दूसरा ब्लड ग्रुप उपलब्ध है", kn: "ಬೇರೆ ರಕ್ತದ ಗುಂಪು ಲಭ್ಯ" })],
+  [/^Has a substitute brand$/, () => ({ en: "Has a substitute brand", hi: "दूसरे ब्रांड की दवा है", kn: "ಬದಲಿ ಬ್ರ್ಯಾಂಡ್ ಇದೆ" })],
+  [/^Has a different strength$/, () => ({ en: "Has a different strength", hi: "दूसरी स्ट्रेंथ की दवा है", kn: "ಬೇರೆ ಪ್ರಮಾಣದ ಔಷಧಿ ಇದೆ" })],
+  [/^Has something similar/, () => ({ en: "Has something similar, not exactly this", hi: "कुछ मिलता-जुलता है, बिल्कुल यही नहीं", kn: "ಹೋಲುವಂಥದ್ದು ಇದೆ, ಇದೇ ಅಲ್ಲ" })],
+  [/^Call failed/, () => ({ en: "Call failed for a technical reason. Call them directly.", hi: "तकनीकी कारण से कॉल नहीं हुई। सीधे कॉल करें।", kn: "ತಾಂತ್ರಿಕ ಕಾರಣದಿಂದ ಕರೆ ವಿಫಲವಾಯಿತು. ನೇರವಾಗಿ ಕರೆ ಮಾಡಿ." })],
+  [/^Call went on too long/, () => ({ en: "No clear answer. Call them directly.", hi: "साफ़ जवाब नहीं मिला। सीधे कॉल करें।", kn: "ಸ್ಪಷ್ಟ ಉತ್ತರ ಸಿಗಲಿಲ್ಲ. ನೇರವಾಗಿ ಕರೆ ಮಾಡಿ." })],
+];
+
+/** A server note ("Has a different blood group") in the user's language. */
+export function noteText(note: string | undefined, lang: Lang): string {
+  if (!note) return "";
+  for (const [re, f] of NOTES) {
+    const m = note.match(re);
+    if (m) return f(m)[lang];
+  }
+  return note;
+}
+
+const CONDITIONS: Record<string, Record<Lang, string>> = {
+  "heart patient": { en: "heart patient", hi: "दिल का मरीज़", kn: "ಹೃದಯ ರೋಗಿ" },
+  "stroke patient": { en: "stroke patient", hi: "स्ट्रोक का मरीज़", kn: "ಸ್ಟ್ರೋಕ್ ರೋಗಿ" },
+  "snake bite patient": { en: "snake bite", hi: "साँप का काटा", kn: "ಹಾವು ಕಡಿತ" },
+  "patient with a severe allergic reaction": { en: "severe allergic reaction", hi: "गंभीर एलर्जी", kn: "ತೀವ್ರ ಅಲರ್ಜಿ" },
+  "accident patient": { en: "accident patient", hi: "दुर्घटना का मरीज़", kn: "ಅಪಘಾತ ರೋಗಿ" },
+  "dengue patient": { en: "dengue patient", hi: "डेंगू का मरीज़", kn: "ಡೆಂಗ್ಯೂ ರೋಗಿ" },
+  "patient with breathing trouble": { en: "breathing trouble", hi: "साँस की तकलीफ़", kn: "ಉಸಿರಾಟದ ತೊಂದರೆ" },
+  "burns patient": { en: "burns patient", hi: "जले हुए मरीज़", kn: "ಸುಟ್ಟ ಗಾಯದ ರೋಗಿ" },
+  "newborn baby": { en: "newborn baby", hi: "नवजात शिशु", kn: "ನವಜಾತ ಶಿಶು" },
+  "COVID patient": { en: "COVID patient", hi: "कोविड मरीज़", kn: "ಕೋವಿಡ್ ರೋಗಿ" },
+  "patient with high fever": { en: "high fever", hi: "तेज़ बुखार", kn: "ಹೆಚ್ಚು ಜ್ವರ" },
+  "pregnant patient": { en: "pregnant patient", hi: "गर्भवती मरीज़", kn: "ಗರ್ಭಿಣಿ ರೋಗಿ" },
+};
+export const conditionText = (c: string, lang: Lang) => CONDITIONS[c]?.[lang] ?? c;
+
+export const SETTINGS = {
+  testTitle: t("Test Mode", "टेस्ट मोड", "ಟೆಸ್ಟ್ ಮೋಡ್"),
+  testDesc: t("Fixed random seed: every run gives the same calls. Busy lines retry after 8 s.", "हर बार एक जैसी कॉल। व्यस्त लाइन 8 सेकंड बाद दोबारा।", "ಪ್ರತಿ ಬಾರಿ ಒಂದೇ ರೀತಿಯ ಕರೆಗಳು. ಬ್ಯುಸಿ ಲೈನ್ 8 ಸೆಕೆಂಡಿನ ನಂತರ ಮತ್ತೆ."),
+  themeDesc: t("Easier on the eyes at night. Remembered on this device.", "रात में आँखों के लिए आरामदायक। इस डिवाइस पर याद रहता है।", "ರಾತ್ರಿ ಕಣ್ಣಿಗೆ ಹಿತ. ಈ ಸಾಧನದಲ್ಲಿ ನೆನಪಿರುತ್ತದೆ."),
+  soundsTitle: t("Sounds", "आवाज़ें", "ಧ್ವನಿಗಳು"),
+  soundsDesc: t("Dial tones while calling, and a chime when something is found.", "कॉल के दौरान डायल टोन, और कुछ मिलने पर घंटी।", "ಕರೆ ಮಾಡುವಾಗ ಡಯಲ್ ಟೋನ್, ಸಿಕ್ಕಾಗ ಗಂಟೆ."),
+  interruptTitle: t("Interrupt by voice", "बोलकर बीच में रोकें", "ಮಾತಿನಿಂದ ತಡೆಯಿರಿ"),
+  interruptDesc: t("Start talking to cut the app off. Use earphones so it doesn't hear itself.", "बोलना शुरू करें तो ऐप रुक जाएगा। ईयरफ़ोन लगाएँ ताकि ऐप खुद को न सुने।", "ಮಾತನಾಡಲು ಶುರು ಮಾಡಿದರೆ ಆ್ಯಪ್ ನಿಲ್ಲುತ್ತದೆ. ಇಯರ್‌ಫೋನ್ ಬಳಸಿ."),
+  installLong: t("Install Swarm Caller as an app", "Swarm Caller को ऐप की तरह इंस्टॉल करें", "Swarm Caller ಅನ್ನು ಆ್ಯಪ್ ಆಗಿ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ"),
+  evalLink: t("Evaluation report: method, failures, how to reproduce ↗", "मूल्यांकन रिपोर्ट: तरीका, गलतियाँ, दोहराने का तरीका ↗", "ಮೌಲ್ಯಮಾಪನ ವರದಿ: ವಿಧಾನ, ತಪ್ಪುಗಳು, ಮರುಪರೀಕ್ಷೆ ↗"),
+  walkthrough: t("Full technical walkthrough ↗", "पूरी तकनीकी जानकारी ↗", "ಪೂರ್ಣ ತಾಂತ್ರಿಕ ವಿವರಣೆ ↗"),
+  real: t("Real", "असली", "ನಿಜ"),
+  simulated: t("Simulated", "सिम्युलेटेड", "ಸಿಮ್ಯುಲೇಟೆಡ್"),
+  reserveQ: (l: Lang, name: string) => ({ en: `Reserve it at ${name}?`, hi: `${name} में रखवाएँ?`, kn: `${name} ನಲ್ಲಿ ಕಾಯ್ದಿರಿಸಲೇ?` })[l],
+  rechecking: t("Calling again to check…", "दोबारा पूछ रहे हैं…", "ಮತ್ತೆ ಕೇಳುತ್ತಿದ್ದೇವೆ…"),
+  whichMedicine: t("Which medicine? Say or tap", "कौन-सी दवा? बोलिए या चुनिए", "ಯಾವ ಔಷಧಿ? ಹೇಳಿ ಅಥವಾ ಆರಿಸಿ"),
+};
+
+/** Stage / where it runs / real or simulated, for the in-app "What's real" table. */
+export const REAL_TABLE: { stage: T; where: T; real: boolean }[] = [
+  { stage: t("Speech → text", "आवाज़ → टेक्स्ट", "ಧ್ವನಿ → ಪಠ್ಯ"), where: t("Your browser's speech recogniser (on your phone)", "आपके ब्राउज़र का स्पीच रिकग्नाइज़र (आपके फ़ोन पर)", "ನಿಮ್ಮ ಬ್ರೌಸರ್‌ನ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ (ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲಿ)"), real: true },
+  { stage: t("Understanding", "समझना", "ಅರ್ಥಮಾಡಿಕೊಳ್ಳುವುದು"), where: t("Rules on our server: need, blood group, medicine, place, corrections, language", "हमारे सर्वर पर नियम: ज़रूरत, ब्लड ग्रुप, दवा, जगह, सुधार, भाषा", "ನಮ್ಮ ಸರ್ವರ್‌ನಲ್ಲಿ ನಿಯಮಗಳು: ಅಗತ್ಯ, ರಕ್ತದ ಗುಂಪು, ಔಷಧಿ, ಸ್ಥಳ, ತಿದ್ದುಪಡಿ, ಭಾಷೆ"), real: true },
+  { stage: t("Finding places", "जगहें ढूँढना", "ಸ್ಥಳ ಹುಡುಕುವುದು"), where: t("OpenStreetMap (Nominatim): any locality; nearby hospitals, pharmacies, blood banks", "OpenStreetMap: कोई भी इलाक़ा; पास के अस्पताल, फ़ार्मेसी, ब्लड बैंक", "OpenStreetMap: ಯಾವುದೇ ಏರಿಯಾ; ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆ, ಫಾರ್ಮಸಿ, ಬ್ಲಡ್ ಬ್ಯಾಂಕ್"), real: true },
+  { stage: t("Distances & routes", "दूरी और रास्ते", "ದೂರ ಮತ್ತು ದಾರಿ"), where: t("OSRM road routing", "OSRM सड़क रूटिंग", "OSRM ರಸ್ತೆ ಮಾರ್ಗ"), real: true },
+  { stage: t("Phone calls", "फ़ोन कॉल", "ಫೋನ್ ಕರೆಗಳು"), where: t("12 calls in parallel on our server; front desks are simulated (or a person in desk mode)", "हमारे सर्वर पर 12 कॉल एक साथ; रिसेप्शन सिम्युलेटेड है (या डेस्क मोड में असली व्यक्ति)", "ನಮ್ಮ ಸರ್ವರ್‌ನಲ್ಲಿ 12 ಕರೆಗಳು ಒಂದೇ ಸಲ; ರಿಸೆಪ್ಷನ್ ಸಿಮ್ಯುಲೇಟೆಡ್ (ಅಥವಾ ಡೆಸ್ಕ್ ಮೋಡ್‌ನಲ್ಲಿ ವ್ಯಕ್ತಿ)"), real: false },
+  { stage: t("Reading replies", "जवाब समझना", "ಉತ್ತರ ಓದುವುದು"), where: t("Classifier on our server reads only the words + speech confidence", "हमारे सर्वर का क्लासिफ़ायर सिर्फ़ शब्द और भरोसा पढ़ता है", "ನಮ್ಮ ಸರ್ವರ್‌ನ ಕ್ಲಾಸಿಫೈಯರ್ ಪದಗಳು ಮತ್ತು ವಿಶ್ವಾಸ ಮಾತ್ರ ಓದುತ್ತದೆ"), real: true },
+  { stage: t("App's voice", "ऐप की आवाज़", "ಆ್ಯಪ್ ಧ್ವನಿ"), where: t("Your device's text-to-speech", "आपके डिवाइस का टेक्स्ट-टू-स्पीच", "ನಿಮ್ಮ ಸಾಧನದ ಟೆಕ್ಸ್ಟ್-ಟು-ಸ್ಪೀಚ್"), real: true },
+  { stage: t("Privacy", "गोपनीयता", "ಗೌಪ್ಯತೆ"), where: t("The place you name (or your GPS position, if you tap 📍) is sent to OpenStreetMap to search. Nothing you say is stored.", "आपकी बताई जगह (या 📍 दबाने पर GPS) खोज के लिए OpenStreetMap को जाती है। आपकी बातें सेव नहीं होतीं।", "ನೀವು ಹೇಳುವ ಸ್ಥಳ (ಅಥವಾ 📍 ಒತ್ತಿದರೆ GPS) ಹುಡುಕಲು OpenStreetMap ಗೆ ಹೋಗುತ್ತದೆ. ನೀವು ಹೇಳಿದ್ದು ಸಂಗ್ರಹವಾಗುವುದಿಲ್ಲ."), real: true },
+];

@@ -29,9 +29,9 @@ const T: Record<string, Record<Lang, (v: Vars) => string>> = {
     kn: () => "Dhanyavaada. Family yaarannu kelabeku?",
   },
   age: {
-    en: (v) => (v.age ? `The patient is ${v.age} years old.` : "The family will share that on arrival."),
-    hi: (v) => (v.age ? `Patient ${v.age} saal ke hain.` : "Family aate hi bata degi."),
-    kn: (v) => (v.age ? `Patient ge ${v.age} varsha.` : "Family bandaaga heltaare."),
+    en: (v) => (v.age === 0 ? "It's a newborn baby." : v.age ? `The patient is ${v.age} years old.` : "The family will share that on arrival."),
+    hi: (v) => (v.age === 0 ? "Navjaat bachcha hai." : v.age ? `Patient ${v.age} saal ke hain.` : "Family aate hi bata degi."),
+    kn: (v) => (v.age === 0 ? "Navajaata maguvu." : v.age ? `Patient ge ${v.age} varsha.` : "Family bandaaga heltaare."),
   },
   insurance: {
     en: () => "The family will share that on arrival.",

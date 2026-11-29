@@ -41,7 +41,7 @@ If the free map services are busy, the app falls back to built-in demo places so
 - **No mic?** Tap **Watch the guided demo**: it speaks a request, runs a full search on real places and reserves the best one.
 - **With a mic** (Chrome or Edge): tap the mic and speak. Switch **EN / हिं / ಕ** to talk in Hindi or Kannada; the whole interface and the app's voice switch too.
 - **📍 Use my location** searches around your phone's GPS position.
-- **Be the hospital:** Settings → *Open a hospital desk* on a second phone. When someone searches, the nearest place's call rings it; answer out loud and watch the card update.
+- **Be the hospital:** tap **📱 Try the live desk demo**, open the shown `/desk/<code>` link on a second phone, then search. The nearest place's call rings that phone; answer out loud and watch the card update. The private code means a desk only rings for your own searches.
 - **Listen in:** tap 🎧 on any card to hear that call. 📞 calls the real number when it's known.
 - ☾ / ☀ switches dark and light mode.
 
@@ -68,7 +68,7 @@ Open http://localhost:5173. No `.env` is needed.
 |---|---|
 | `npm run dev` | Server (port 3001) + web app (port 5173) with hot reload |
 | `npm run eval` | 1,000+ simulated calls across all 7 needs, scored against the hidden truth (offline) |
-| `npm test -w server` | Classifier tests on phrasings the simulator never produces, plus request understanding in English, Hindi and Kannada script |
+| `npm test` | Classifier tests on phrasings the simulator never produces, plus request understanding in English, Hindi and Kannada script |
 | `npm run demo:cli -- "O negative blood near BTM Layout"` | A full real-place search in the terminal |
 | `npm run build && npm start` | Production: one server serves the app and the API on port 3001 |
 
@@ -103,7 +103,7 @@ FALSE "Available" (dangerous): 0
 Hold calls correct:            222/222
 ```
 
-That number is optimistic, because the simulator's phrase bank and the classifier were written together. `npm test -w server` is the fairer check: 86 hand-written cases the simulator never produces (English, Hindi and Kannada script), including traps like "Available? No, sorry." and "We had one free bed but it just got taken." The rule it's built around: **nothing is marked Available unless a clear reply confirmed it.**
+That number is optimistic, because the simulator's phrase bank and the classifier were written together. `npm test` is the fairer check: hand-written cases the simulator never produces (English, Hindi and Kannada script), including traps like "Available? No, sorry." and "We had one free bed but it just got taken." The rule it's built around: **nothing is marked Available unless a clear reply confirmed it.**
 
 ## Architecture
 

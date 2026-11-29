@@ -1,3 +1,5 @@
+> **Historical document.** This is the original 48-hour plan, kept for reference. The product has since grown: real places from OpenStreetMap, any Bangalore location or GPS, road routes, oxygen / blood / medicines, Hindi & Kannada script, dark mode, Docker. See the [README](../README.md) and [HOW_IT_WORKS](HOW_IT_WORKS.md) for what is built now.
+
 # Swarm Caller: 48-hour build plan
 
 **Deadline:** 30 Nov, 11:59 pm. **Our target:** submitted by **30 Nov, 9:00 pm**, leaving a 3-hour buffer.

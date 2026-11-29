@@ -3,6 +3,7 @@
 /** What the family needs. Beds come from hospitals; stock items also from pharmacies and blood banks. */
 export type NeedKind = "ICU" | "ICU_VENTILATOR" | "NICU" | "ER" | "OXYGEN" | "BLOOD" | "MEDICINE";
 
+export const NEED_KINDS: NeedKind[] = ["ICU", "ICU_VENTILATOR", "NICU", "ER", "OXYGEN", "BLOOD", "MEDICINE"];
 export const BED_NEEDS: NeedKind[] = ["ICU", "ICU_VENTILATOR", "NICU", "ER"];
 export const isBedNeed = (n: NeedKind) => BED_NEEDS.includes(n);
 
@@ -87,6 +88,10 @@ export interface SwarmRequest {
   wide?: boolean;
   /** Fixed seed for repeatable runs (Test Mode). */
   seed?: number;
+  /** Private code that links this caller to their own desk-mode phone(s). */
+  deskCode?: string;
+  /** Guided demo: shorter waits so the whole demo fits in about a minute. */
+  demo?: boolean;
 }
 
 export interface CallState {
@@ -143,14 +148,19 @@ export interface ServerToClient {
   "desk:ring": (p: { swarmId: string; placeId: string; placeName: string; needText: string }) => void;
   "desk:say": (p: { swarmId: string; placeId: string; text: string }) => void;
   "desk:hangup": (p: { swarmId: string; placeId: string }) => void;
+  /** Desks paired with this caller's code. */
   "desks:online": (p: { count: number }) => void;
+  "recheck:result": (p: { swarmId: string; placeId: string; call: CallState | null }) => void;
 }
 
 export interface ClientToServer {
   "swarm:start": (req: SwarmRequest) => void;
   "swarm:stop": (p: { swarmId: string }) => void;
   "hold:request": (p: { swarmId: string; placeId: string }) => void;
-  "desk:join": () => void;
+  /** A caller announces its private desk code, to hear how many desks are paired. */
+  "caller:hello": (p: { deskCode: string }) => void;
+  "recheck:request": (p: { swarmId: string; placeId: string }) => void;
+  "desk:join": (p: { code: string }) => void;
   "desk:leave": () => void;
   "desk:reply": (p: { swarmId: string; placeId: string; text: string; confidence?: number }) => void;
 }

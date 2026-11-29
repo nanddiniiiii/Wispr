@@ -28,6 +28,14 @@ const T = {
     kn: "ಉದಾ: “ಹೌದು, ಒಂದು ಇದೆ, ಬನ್ನಿ” ಅಥವಾ “ಒಂದು ನಿಮಿಷ ಹೋಲ್ಡ್ ಮಾಡಿ”",
   },
   connected: { en: "Connected. The AI is about to speak…", hi: "जुड़ गए। AI बोलने वाला है…", kn: "ಸಂಪರ್ಕವಾಯಿತು. AI ಮಾತನಾಡಲಿದೆ…" },
+  enterCode: { en: "Enter the pairing code shown on the caller's screen", hi: "कॉलर की स्क्रीन पर दिखा पेयरिंग कोड डालें", kn: "ಕಾಲರ್ ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿರುವ ಪೇರಿಂಗ್ ಕೋಡ್ ನಮೂದಿಸಿ" },
+  join: { en: "Join", hi: "जुड़ें", kn: "ಸೇರಿ" },
+  paired: { en: "Paired with code", hi: "इस कोड से जुड़ा:", kn: "ಈ ಕೋಡ್‌ನೊಂದಿಗೆ ಜೋಡಿಸಲಾಗಿದೆ:" },
+};
+
+const codeFromPath = () => {
+  const c = (window.location.pathname.split("/")[2] ?? "").toUpperCase();
+  return /^[A-Z0-9]{4,8}$/.test(c) ? c : "";
 };
 
 /**
@@ -35,6 +43,8 @@ const T = {
  * here and you answer it by voice. Your reply goes through the same classifier as the simulator.
  */
 export function Desk() {
+  const [code, setCode] = useState(codeFromPath);
+  const [codeInput, setCodeInput] = useState("");
   const [phase, setPhase] = useState<Phase>("waiting");
   const [call, setCall] = useState<{ swarmId: string; placeId: string; placeName: string; needText: string }>();
   const [lines, setLines] = useState<Line[]>([]);
@@ -72,9 +82,11 @@ export function Desk() {
   };
 
   useEffect(() => {
+    if (!code) return;
+    window.history.replaceState(null, "", `/desk/${code}`);
     const s: Socket<ServerToClient, ClientToServer> = io({ transports: ["websocket", "polling"] });
     sock.current = s;
-    s.on("connect", () => s.emit("desk:join"));
+    s.on("connect", () => s.emit("desk:join", { code }));
     s.on("desk:ring", (p) => {
       setCall(p);
       setLines([]);
@@ -103,13 +115,40 @@ export function Desk() {
       ringAudio.current?.stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [code]);
 
   const answer = () => {
     ringAudio.current?.stop();
     setPhase("oncall");
     send("");
   };
+
+  if (!code) {
+    return (
+      <div className="mx-auto flex min-h-full max-w-md flex-col justify-center p-4 text-center">
+        <p className="text-xs font-semibold uppercase tracking-wide text-brand">Swarm Caller · {T.title[lang]}</p>
+        <p className="mt-3 text-sm text-ink-soft">{T.enterCode[lang]}</p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const c = codeInput.trim().toUpperCase();
+            if (/^[A-Z0-9]{4,8}$/.test(c)) setCode(c);
+          }}
+          className="mt-3 flex gap-2"
+        >
+          <input
+            value={codeInput}
+            onChange={(e) => setCodeInput(e.target.value)}
+            maxLength={8}
+            autoCapitalize="characters"
+            aria-label="Pairing code"
+            className="min-w-0 flex-1 rounded-lg border border-line bg-card px-3 py-2 text-center font-mono text-lg tracking-widest"
+          />
+          <button className="rounded-lg bg-brand px-4 font-semibold text-white">{T.join[lang]}</button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex min-h-full max-w-md flex-col p-4">
@@ -131,6 +170,9 @@ export function Desk() {
         <div className="flex flex-1 flex-col items-center justify-center text-center">
           <div className="flex h-24 w-24 items-center justify-center rounded-full bg-brand-soft text-4xl">☎</div>
           <p className="mt-4 font-semibold">{T.waiting[lang]}</p>
+          <p className="mt-1 text-xs text-ink-soft">
+            {T.paired[lang]} <b className="font-mono tracking-widest text-ink">{code}</b>
+          </p>
           <p className="mt-1 max-w-xs text-sm text-ink-soft">{T.waitingSub[lang]}</p>
         </div>
       )}

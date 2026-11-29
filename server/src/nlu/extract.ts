@@ -12,8 +12,12 @@ export interface Understanding {
   areaId?: string;
   /** Free-text place to look up on the map ("Malleshwaram 8th cross", "Manyata Tech Park"). */
   placeText?: string;
+  /** The place in its original Hindi/Kannada script, tried on the map if the Latin form isn't found. */
+  placeNative?: string;
   /** "near me", "mere paas", "nanna hattira": use the phone's location. */
   nearMe: boolean;
+  /** Asked for an ambulance: the app says "call 108" (it does not dispatch ambulances). */
+  ambulance: boolean;
   /** Area mentioned but negated, e.g. "not Whitefield, Marathahalli" */
   rejectedAreaId?: string;
   condition?: string;
@@ -84,6 +88,18 @@ const MEDICINES: [RegExp, string][] = [
   [/\b(remdesivir)\b/, "remdesivir"],
   [/\b(tetanus|tt injection)\b/, "tetanus injection"],
   [/\b(thrombolytic|tenecteplase|alteplase)\b/, "tenecteplase"],
+  [/\b(glucagon)\b/, "glucagon"],
+  [/\b(hydrocortisone|dexamethasone|steroid injection)\b/, "hydrocortisone injection"],
+  [/\b(sorbitrate|nitroglycerin|ntg|isosorbide)\b/, "sorbitrate (nitroglycerin)"],
+  [/\b(aspirin|ecosprin|disprin)\b/, "aspirin"],
+  [/\b(clopidogrel|clopilet)\b/, "clopidogrel"],
+  [/\b(heparin|enoxaparin|clexane)\b/, "heparin"],
+  [/\b(paracetamol|crocin|dolo|calpol)\b/, "paracetamol"],
+  [/\b(ors|electral)\b/, "ORS"],
+  [/\b(oseltamivir|tamiflu)\b/, "oseltamivir (Tamiflu)"],
+  [/\b(amoxicillin|augmentin|azithromycin|antibiotic|antibiotics)\b/, "antibiotics"],
+  [/\b(ondansetron|emeset)\b/, "ondansetron"],
+  [/\b(cetirizine|avil|antihistamine)\b/, "antihistamine"],
 ];
 
 const BLOOD_GROUP = /\b(ab|a|b|o)\s*(\+|-|\bpositive\b|\bnegative\b|\bpos\b|\bneg\b|\bplus\b|\bminus\b)\s*(ve\b)?/i;
@@ -106,17 +122,19 @@ function needOf(t: string, raw: string): { need?: NeedKind; detail?: string } {
   }
   if (has(t, /\b(oxygen|o2|oksijan|cylinder|concentrator|silendar)\b/)) return { need: "OXYGEN" };
   if (has(t, /\b(medicine|medicines|tablet|tablets|injection|dawa|dawai|davai|aushadhi|aushadha|drug)\b/)) return { need: "MEDICINE" };
-  if (has(t, /\b(emergency room|emergency bed|casualty|er bed|trauma|emergency ward|emarjensi)\b/)) return { need: "ER" };
+  if (has(t, /\b(emergency room|emergency bed|casualty|er bed|trauma|emergency ward|emarjensi|doctor|daktar|vaidya)\b/)) return { need: "ER" };
   // "a bed" / "admit him" without more detail: an emergency room bed is the safe first stop.
   // A bare "hospital" or "help" is NOT enough: the app asks what is needed.
   if (has(t, /\b(bed|admit|admission)\b/)) return { need: "ER" };
   return {};
 }
 
+const AMBULANCE = /\b(ambulance|ambulence|embulens|aambulens|ambulans|108)\b/;
+
 const NEAR_ME = /\b(near me|nearby|near by|around me|my location|current location|where i am|mere paas|mere pass|mere aas paas|aas paas|yahan|nanna hattira|illi hattira|hattiradalli|nearest)\b/;
 
 const STOP_WORDS = new Set(
-  "a an the my our me i we us please urgent urgently now right asap quickly fast immediately need needs want looking for find get bed beds icu nicu ventilator oxygen cylinder blood medicine hospital hospitals pharmacy area place mujhe hume humein chahiye chahie jaldi abhi koi ek bed beku nanage bega eega yaava any some is are be there here road help someone somebody anyone emergency madad sahayam sahaya can you".split(" "),
+  "a an the my our me i we us please urgent urgently now right asap quickly fast immediately need needs want looking for find get bed beds icu nicu ventilator oxygen cylinder blood medicine hospital hospitals pharmacy area place mujhe hume humein chahiye chahie jaldi abhi koi ek bed beku nanage bega eega yaava any some is are be there here road help someone somebody anyone emergency madad sahayam sahaya sahaaya chaahie chahiye chahie bekagide can you".split(" "),
 );
 
 function cleanPlace(p: string): string | undefined {
@@ -127,11 +145,17 @@ function cleanPlace(p: string): string | undefined {
   while (words.length && STOP_WORDS.has(words[0].toLowerCase())) words.shift();
   while (words.length && STOP_WORDS.has(words[words.length - 1].toLowerCase())) words.pop();
   const out = words.join(" ").trim();
-  return out.length >= 3 && !/^\d+$/.test(out) ? out : undefined;
+  if (out.length < 3 || /^\d+$/.test(out)) return undefined;
+  // Times are not places: "in 2 hours", "at night", "by tomorrow"
+  if (/^(\d+\s*)?(hours?|hrs?|minutes?|mins?|days?|weeks?)$|^(night|morning|evening|afternoon|today|tonight|tomorrow|the moment|once|time)$/i.test(out)) return undefined;
+  return out;
 }
 
-/** The place the user mentioned, in their words, for the map lookup. */
-function placePhraseOf(text: string): string | undefined {
+/** Words that are never a place on their own (short replies like "thank you", "how far is it"). */
+const NOT_A_PLACE = /^(yes|no|ok|okay|thanks?|thank you|what|why|how|where|who|when|which|sorry|hello|hi|hey|stop|wait|repeat|please|help|ambulance|doctor)\b/i;
+
+/** The place the user mentioned, in their words, for the map lookup. `bare`: a reply that is just a place name is allowed (we asked "which area?"). */
+function placePhraseOf(text: string, bare: boolean): string | undefined {
   const t = text.replace(/\s+/g, " ");
   // Corrections: "not Whitefield, Malleshwaram" / "no, Malleshwaram"
   const corr = t.match(/^(?:no|not|nahi|nahin|illa|wrong|galat)\b[^,]*,\s*(.+)$/i) ?? t.match(/^.+?\b(?:nahi|nahin|illa|alla|beda)\s*,\s*(.+)$/i);
@@ -148,9 +172,17 @@ function placePhraseOf(text: string): string | undefined {
     const c = cleanPlace(local[1]);
     if (c) return c;
   }
-  // A short reply that is just a place name ("Malleshwaram", "BTM Layout 2nd stage")
-  if (t.split(" ").length <= 5) return cleanPlace(t);
+  // A short reply that is just a place name ("Malleshwaram", "BTM Layout 2nd stage"), only when we asked for one.
+  if (bare && t.split(" ").length <= 5 && !NOT_A_PLACE.test(t.trim())) return cleanPlace(t);
   return undefined;
+}
+
+/** The place phrase in its original script ("विल्सन गार्डन के पास" -> "विल्सन गार्डन"). */
+function nativePlaceOf(raw: string, bare: boolean): string | undefined {
+  if (!/[\u0900-\u097F\u0C80-\u0CFF]/.test(raw)) return undefined;
+  const m = raw.match(/((?:\S+\s+){0,2}\S+)\s+(?:के पास|के नज़दीक|के नजदीक|में|ಹತ್ತಿರ|ಬಳಿ|ಅಲ್ಲಿ|ನಲ್ಲಿ)/);
+  if (m) return m[1].replace(/^(मुझे|मेरे|हमें|ನನಗೆ|ನಮಗೆ)\s+/, "").trim();
+  return bare && raw.trim().split(/\s+/).length <= 4 ? raw.trim() : undefined;
 }
 
 function conditionOf(t: string): string | undefined {
@@ -201,7 +233,8 @@ function areaGuessList(text: string, areaId: string | undefined, solid: boolean)
   return solid || text.trim() ? guesses.map((a) => ({ id: a.id, name: a.name })) : [];
 }
 
-export function understandRules(rawText: string, sttConfidence = 1): Understanding {
+/** `expect`: what the app just asked, which changes how a bare reply is read. */
+export function understandRules(rawText: string, sttConfidence = 1, expect?: "area" | "medicine" | "need"): Understanding {
   const lang = detectLang(rawText);
   // Hindi / Kannada speech arrives in native script: convert to Latin for the rules.
   const text = toLatin(rawText);
@@ -227,11 +260,26 @@ export function understandRules(rawText: string, sttConfidence = 1): Understandi
   }
 
   const ageMatch = t.match(/\b(\d{1,3})\s*(years?|yrs?|year old|saal|varsha|age)\b/) ?? t.match(/\bage\s*(\d{1,3})\b/);
+  // "2 days old", "8 months old", "3 din ka", "6 mahine": a baby under one year
+  const infant = /\b\d{1,2}\s*(days?|din|dina|weeks?|hafte|months?|mahine|mahina|tingalu|thingalu)\b/.test(t);
   const emergency = has(t, /not breathing|stopped breathing|no pulse|unconscious|not responding|collapsed|fainted|saans nahi|behosh|usiru illa|prajne illa|heartbeat stopped/);
   const { command, optionIndex } = commandOf(t);
-  const { need, detail } = needOf(t, text);
+  let { need, detail } = needOf(t, text);
+  const condition = conditionOf(t);
+  // A newborn or infant who needs intensive care needs a NICU.
+  if ((need === "ICU" || need === "ICU_VENTILATOR") && (condition === "newborn baby" || infant)) need = "NICU";
+  // Answer to "which medicine?": the reply itself is the medicine name.
+  if (expect === "medicine" && !command && (!need || need === "MEDICINE") && !detail) {
+    const name = cleanPlace(text.replace(/\b(need|want|it'?s|the|medicine|tablet|injection|chahiye|beku|dawa|dawai)\b/gi, " "));
+    if (name) {
+      need = "MEDICINE";
+      detail = name;
+    }
+  }
   const nearMe = NEAR_ME.test(t) && !areaId;
-  const placeText = nearMe || (command && command !== "NO") ? undefined : placePhraseOf(text);
+  const bare = expect === "area";
+  const placeText = nearMe || (command && command !== "NO") || expect === "medicine" ? undefined : placePhraseOf(text, bare);
+  const placeNative = placeText && !areaId ? nativePlaceOf(rawText, bare) : undefined;
   // "not Whitefield, Malleshwaram": the known area was the one being rejected.
   const isCorrection = /^(no|not|nahi|nahin|illa|wrong|galat)\b|\b(nahi|nahin|illa|alla|beda)\s*,/i.test(text.trim());
   if (isCorrection && areaId && placeText && !findMentions(placeText).some((m) => m.area.id === areaId)) {
@@ -245,10 +293,12 @@ export function understandRules(rawText: string, sttConfidence = 1): Understandi
     needDetail: detail,
     areaId,
     placeText,
+    placeNative,
     nearMe,
+    ambulance: AMBULANCE.test(t),
     rejectedAreaId,
-    condition: conditionOf(t),
-    patientAge: ageMatch ? Number(ageMatch[1]) : undefined,
+    condition,
+    patientAge: infant ? 0 : ageMatch ? Number(ageMatch[1]) : undefined,
     emergency,
     command,
     optionIndex,

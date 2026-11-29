@@ -43,7 +43,7 @@ const REPLIES: C[] = [
   ["Hello, yes, tell me.", 0.9, "MAIN", "ICU", ["GREETING", "UNCLEAR"]],
 ];
 
-type U = [text: string, check: (u: ReturnType<typeof understandRules>) => boolean, label: string];
+type U = [text: string, check: (u: ReturnType<typeof understandRules>) => boolean, label: string, expect?: "area" | "medicine" | "need"];
 const UNDERSTAND: U[] = [
   ["I need an ICU bed with a ventilator near Whitefield, my father had a heart attack", (u) => u.areaId === "whitefield" && u.need === "ICU_VENTILATOR" && u.condition === "heart patient", "full request"],
   ["ICU bed chahiye Koramangala ke paas, jaldi", (u) => u.areaId === "koramangala" && u.need === "ICU" && u.lang === "hi", "Hinglish"],
@@ -74,6 +74,25 @@ const UNDERSTAND: U[] = [
   ["not Whitefield, Malleshwaram", (u) => u.placeText === "Malleshwaram" && u.rejectedAreaId === "whitefield" && !u.areaId, "correction to new place"],
   ["मेरे पास ऑक्सीजन सिलेंडर चाहिए", (u) => u.need === "OXYGEN" && u.nearMe, "Hindi oxygen near me"],
   ["ಬಿಟಿಎಂ ಲೇಔಟ್ ಹತ್ತಿರ ರಕ್ತ ಬೇಕು", (u) => u.need === "BLOOD" && Boolean(u.placeText), "Kannada blood + place"],
+  // Not places: these must never trigger a map lookup
+  ["my father is very sick", (u) => !u.placeText && !u.areaId, "not a place: sick"],
+  ["thank you", (u) => !u.placeText, "not a place: thanks"],
+  ["how far is it", (u) => !u.placeText, "not a place: how far"],
+  ["heart attack", (u) => !u.placeText && u.condition === "heart patient", "not a place: condition"],
+  ["need blood in 2 hours", (u) => u.need === "BLOOD" && !u.placeText, "not a place: time"],
+  ["ICU bed for my mother at night", (u) => u.need === "ICU" && !u.placeText, "not a place: night"],
+  ["मुझे मदद चाहिए", (u) => !u.placeText && !u.need, "Hindi 'I need help'"],
+  ["I need help", (u) => !u.need && !u.placeText, "vague: ask what is needed"],
+  // Bare place names only count when the app asked for an area
+  ["Malleshwaram", (u) => u.placeText === "Malleshwaram", "bare place when asked", "area"],
+  ["thank you", (u) => !u.placeText, "bare 'thank you' when asked", "area"],
+  // Babies, ambulance, medicines
+  ["my baby is 2 days old and needs ICU", (u) => u.need === "NICU" && u.patientAge === 0, "infant -> NICU"],
+  ["need ICU, patient is 8 months old", (u) => u.need === "NICU", "8 months -> NICU"],
+  ["ambulance please", (u) => u.ambulance, "ambulance -> 108"],
+  ["I need paracetamol near Indiranagar", (u) => u.need === "MEDICINE" && u.needDetail === "paracetamol", "paracetamol"],
+  ["amlodipine", (u) => u.need === "MEDICINE" && u.needDetail === "amlodipine", "medicine name when asked", "medicine"],
+  ["विल्सन गार्डन के पास ICU बेड चाहिए", (u) => u.placeNative === "विल्सन गार्डन", "native place kept"],
   // Native script, as Chrome's hi-IN / kn-IN recognisers return it
   ["मुझे व्हाइटफील्ड के पास वेंटिलेटर वाला आईसीयू बेड चाहिए, पापा को हार्ट अटैक आया है", (u) => u.areaId === "whitefield" && u.need === "ICU_VENTILATOR" && u.condition === "heart patient" && u.lang === "hi", "Hindi script"],
   ["ನನಗೆ ಜಯನಗರ ಹತ್ತಿರ ಐಸಿಯು ಬೆಡ್ ಬೇಕು, ಅಪ್ಪನಿಗೆ ಸ್ಟ್ರೋಕ್ ಆಗಿದೆ", (u) => u.areaId === "jayanagar" && u.need === "ICU" && u.condition === "stroke patient" && u.lang === "kn", "Kannada script"],
@@ -128,8 +147,8 @@ for (const [text, conf, expect, bed, want] of REPLIES) {
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${got.padEnd(13)} ${text}`);
 }
 console.log("\nRequest understanding");
-for (const [text, check, label] of UNDERSTAND) {
-  const u = understandRules(text, 0.9);
+for (const [text, check, label, expect] of UNDERSTAND) {
+  const u = understandRules(text, 0.9, expect);
   const ok = check(u);
   ok ? pass++ : fail++;
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label.padEnd(16)} ${ok ? "" : JSON.stringify(u)}`);

@@ -21,7 +21,8 @@ export type AgentAct =
   | { type: "ANSWERED_QUESTION" }
   | { type: "ASK_CONTACT" }
   | { type: "ASK_YESNO" }
-  | { type: "HOLD_BED" };
+  | { type: "HOLD_BED" }
+  | { type: "RECHECK" };
 
 export interface Reply {
   text: string;
@@ -193,6 +194,12 @@ export class SimReceptionist implements Receptionist {
         const r = this.say(P.YESNO[k]);
         this.garbleRate = saved;
         return r;
+      }
+      case "RECHECK": {
+        // Things change: a "maybe later" sometimes has become free by the time the family calls back.
+        if (this.truth.kind === "MAYBE" && chance(this.rng, 0.35) && this.hospital.offers.includes(this.request.need)) this.truth.kind = "AVAILABLE";
+        const k = this.truth.kind === "BUSY" || this.truth.kind === "NO_ANSWER" ? "FULL" : this.truth.kind;
+        return this.say(P.YESNO[k], { garble: false });
       }
       case "HOLD_BED":
         return this.say(this.truth.stillThereLater ? P.HOLD_KEEP : P.HOLD_GONE, { garble: false });

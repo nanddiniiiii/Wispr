@@ -25,7 +25,7 @@ const QUERIES: Record<NeedKind, ("hospital" | "pharmacy" | "blood bank")[]> = {
 };
 
 /** Places that are not useful for a bed / blood / medicine request, by name. */
-const NOT_ACUTE = /dental|dentist|denta|orthodont|diagnostic|scan|imaging|x-?ray|laborator|\blab\b|pathology|eye|optic|vision|netra|nethra|skin|derma|cosmetic|aesthetic|hair|ayurved|homoeo|homeo|unani|siddha|physio|rehab|fertility|ivf|dialysis cent|veterinar|\bvet\b|animal|\bpet\b|nursing college|medical college|institute of dental|ent clinic|psychiatr|de-?addiction|wellness|spa\b|yoga|naturopath/i;
+const NOT_ACUTE = /dental|dentist|denta|orthodont|diagnostic|scan|imaging|x-?ray|radiolog|telerad|rx ?dx|laborator|\blab\b|pathology|eye|optic|vision|netra|nethra|skin|derma|cosmetic|aesthetic|hair|ayurved|ayush|vaidya|vaidyashala|kottakkal|arya vaidya|homoeo|homeo|unani|siddha|panchakarma|physio|rehab|fertility|ivf|piles|fistula|varicose|dialysis cent|veterinar|\bvet\b|animal|\bpet\b|nursing college|medical college(?! hospital)|institute of dental|ent clinic|psychiatr|de-?addiction|wellness|spa\b|yoga|naturopath|slimming|sexolog|hearing|speech therapy/i;
 const NEONATAL = /child|children|kids|paediatric|pediatric|women|mother|maternity|matru|neonat|baby|motherhood|cloudnine|rainbow|multi|general|government|medical college hospital/i;
 
 /**
@@ -97,27 +97,42 @@ function demoPlaces(need: NeedKind, origin: Origin, wide: boolean): PlannedCall[
     .slice(0, wide ? 20 : CALL_COUNT);
 }
 
-/** Real places near the origin, nearest by road first. Never throws: falls back to demo places. */
+/** The built-in demo places are in Bangalore; never offer them to someone far away. */
+const BLR_CENTRE = { lat: 12.9716, lng: 77.5946 };
+const nearBangalore = (o: Origin) => haversineKm(o.lat, o.lng, BLR_CENTRE.lat, BLR_CENTRE.lng) < 40;
+
+async function findSuitable(need: NeedKind, origin: Origin, radius: number): Promise<FoundPlace[]> {
+  const found: FoundPlace[] = [];
+  for (const q of QUERIES[need]) found.push(...(await searchNearby(q, origin, radius)));
+  // De-duplicate (same name close together).
+  const seen = new Set<string>();
+  return found.filter((f) => suits(f, need)).filter((f) => {
+    const key = f.name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 18);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * Real places near the origin, nearest by road first. Never throws.
+ * Too few nearby? Search a wider circle. Map service down? Built-in demo places, but only inside
+ * Bangalore; elsewhere an empty list, so the app says it found nothing instead of inventing far places.
+ */
 export async function planCalls(need: NeedKind, origin: Origin, wide = false, offline = false): Promise<{ calls: PlannedCall[]; source: "osm" | "demo" }> {
   if (offline) return { calls: demoPlaces(need, origin, wide), source: "demo" };
   try {
-    const radius = wide ? 9 : 4.5;
-    const found: FoundPlace[] = [];
-    for (const q of QUERIES[need]) found.push(...(await searchNearby(q, origin, radius)));
-    // De-duplicate (same name close together) and keep the nearest few.
-    const seen = new Set<string>();
-    const unique = found.filter((f) => suits(f, need)).filter((f) => {
-      const key = f.name.toLowerCase().replace(/[^a-z]/g, "").slice(0, 18);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    let unique: FoundPlace[] = [];
+    for (const radius of wide ? [9, 15] : [4.5, 9, 15]) {
+      unique = await findSuitable(need, origin, radius);
+      if (unique.length >= 6) break;
+    }
     const limit = wide ? 20 : CALL_COUNT;
     const nearest = unique
       .map(toPlace)
       .sort((a, b) => haversineKm(origin.lat, origin.lng, a.lat, a.lng) - haversineKm(origin.lat, origin.lng, b.lat, b.lng))
       .slice(0, limit + 4);
-    if (nearest.length < 4) return { calls: demoPlaces(need, origin, wide), source: "demo" };
+    if (!nearest.length) return { calls: [], source: "osm" };
 
     let planned: PlannedCall[];
     try {
@@ -131,7 +146,7 @@ export async function planCalls(need: NeedKind, origin: Origin, wide = false, of
     }
     return { calls: planned.sort((a, b) => a.etaMin - b.etaMin).slice(0, limit), source: "osm" };
   } catch (e) {
-    console.warn("OpenStreetMap lookup failed, using demo places:", (e as Error).message);
-    return { calls: demoPlaces(need, origin, wide), source: "demo" };
+    console.warn("OpenStreetMap lookup failed:", (e as Error).message);
+    return nearBangalore(origin) ? { calls: demoPlaces(need, origin, wide), source: "demo" } : { calls: [], source: "osm" };
   }
 }

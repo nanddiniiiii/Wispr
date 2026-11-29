@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { CallState, Lang } from "@swarm/shared";
-import { STATUS_LABEL, UI, fmt } from "../lib/i18n";
+import { STATUS_LABEL, UI, fmt, noteText } from "../lib/i18n";
 import { STATUS_UI, isLive } from "../lib/status";
 
 interface Props {
@@ -70,7 +70,7 @@ export function HospitalCard({ call, listening, onListen, rank, lang }: Props) {
           {call.status === "AVAILABLE" && call.contact ? (
             <span className="font-medium text-ok">{UI.askFor[lang]} {call.contact}</span>
           ) : (
-            call.note ?? (call.timeHint ? `May have it ${call.timeHint}` : "")
+            call.note ? noteText(call.note, lang) : call.timeHint ? UI.mayLater[lang] : ""
           )}
         </p>
         {h.phone && (

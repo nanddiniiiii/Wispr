@@ -171,7 +171,9 @@ export class CallSession {
       return this.finish("MAYBE", { note: "Call went on too long without a clear answer." });
     } catch (e) {
       if (e instanceof Cancelled) return this.state;
-      throw e;
+      // Never let one broken call take down the search (or the server).
+      console.error(`Call to ${this.hospital.name} failed:`, e);
+      return this.finish("MAYBE", { note: "Call failed for a technical reason. Call them directly." });
     }
   }
 
@@ -202,16 +204,42 @@ export class CallSession {
     this.set("NO_ANSWER");
   }
 
-  /** Second call: tell the hospital the patient is coming and ask them to keep the bed. */
+  /** Second call: tell the place the family is coming and ask them to keep it. */
   async holdBed(): Promise<{ kept: boolean | null; transcript: TranscriptLine[] }> {
     const start = this.state.transcript.length;
-    this.line("system", "Calling again to hold it…");
-    await this.wait(this.jitter(1500, 3000));
-    await this.agent("hold");
-    const reply = await this.hear({ type: "HOLD_BED" });
-    const c = await this.classify(reply, "HOLD_BED");
-    const kept = c.intent === "AVAILABLE" ? true : c.intent === "FULL" ? false : null;
-    this.receptionist.end?.();
-    return { kept, transcript: this.state.transcript.slice(start) };
+    try {
+      this.line("system", "Calling again to hold it…");
+      await this.wait(this.jitter(1500, 3000));
+      await this.agent("hold");
+      const reply = await this.hear({ type: "HOLD_BED" });
+      const c = await this.classify(reply, "HOLD_BED");
+      return { kept: c.intent === "AVAILABLE" ? true : c.intent === "FULL" ? false : null, transcript: this.state.transcript.slice(start) };
+    } catch (e) {
+      console.error(`Hold call to ${this.hospital.name} failed:`, e);
+      return { kept: null, transcript: this.state.transcript.slice(start) };
+    } finally {
+      this.receptionist.end?.();
+    }
+  }
+
+  /** "Call again" on a Maybe: ask once more whether it is available now. */
+  async recheck(): Promise<CallState> {
+    try {
+      this.line("system", "Calling again to re-check…");
+      await this.wait(this.jitter(1500, 3000));
+      await this.agent("reask");
+      const reply = await this.hear({ type: "RECHECK" });
+      const c = await this.classify(reply, "YESNO");
+      if (c.intent === "AVAILABLE") Object.assign(this.state, { status: "AVAILABLE", note: undefined, timeHint: undefined });
+      else if (c.intent === "FULL") Object.assign(this.state, { status: "FULL", note: undefined, timeHint: undefined });
+      else if (c.intent === "MAYBE" || c.intent === "DIFFERENT_BED") Object.assign(this.state, { status: "MAYBE", note: c.note ?? this.state.note });
+      else Object.assign(this.state, { status: "MAYBE", note: "Unclear reply, line was bad. Call to confirm." });
+      await this.agent("thanks");
+    } catch (e) {
+      console.error(`Re-check call to ${this.hospital.name} failed:`, e);
+    } finally {
+      this.receptionist.end?.();
+    }
+    return { ...this.state, transcript: [...this.state.transcript] };
   }
 }

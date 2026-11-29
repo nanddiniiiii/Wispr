@@ -47,6 +47,28 @@ export const SAY = {
     "Aapko kya chahiye? ICU ya emergency bed, oxygen, blood ya koi dawa?",
     "Nimage enu beku? ICU athava emergency bed, oxygen, rakta athava aushadhi?",
   ),
+  ambulance: p(
+    "For an ambulance, call 108 now. I can't send one, but I can find a hospital bed while you wait.",
+    "एम्बुलेंस के लिए अभी 108 पर कॉल कीजिए। मैं एम्बुलेंस नहीं भेज सकता, पर तब तक अस्पताल में बेड ढूँढ सकता हूँ।",
+    "ಆಂಬುಲೆನ್ಸ್‌ಗಾಗಿ ಈಗಲೇ 108 ಗೆ ಕರೆ ಮಾಡಿ. ನಾನು ಆಂಬುಲೆನ್ಸ್ ಕಳುಹಿಸಲಾರೆ, ಆದರೆ ಅಷ್ಟರಲ್ಲಿ ಆಸ್ಪತ್ರೆ ಬೆಡ್ ಹುಡುಕಬಲ್ಲೆ.",
+    "Ambulance ke liye abhi 108 par call kijiye. Main ambulance nahi bhej sakta, par tab tak hospital mein bed dhoondh sakta hoon.",
+    "Ambulance gaagi eegale 108 ge kare maadi. Naanu ambulance kalisalaare, aadare ashtaralli hospital bed hudukaballe.",
+  ),
+  whichMedicine: p("Which medicine do you need?", "कौन-सी दवा चाहिए?", "ಯಾವ ಔಷಧಿ ಬೇಕು?", "Kaunsi dawa chahiye?", "Yaava aushadhi beku?"),
+  noisyAgain: p("Sorry, it's noisy. Please say that again.", "माफ़ कीजिए, शोर है। फिर से बोलिए।", "ಕ್ಷಮಿಸಿ, ಗದ್ದಲ ಇದೆ. ಮತ್ತೆ ಹೇಳಿ.", "Maaf kijiye, shor hai. Phir se boliye.", "Kshamisi, gaddala ide. Matte heli."),
+  rechecking: (name: string) =>
+    p(`Calling ${name} again to check.`, `${name} को दोबारा पूछ रहा हूँ।`, `${name} ಗೆ ಮತ್ತೆ ಕೇಳುತ್ತಿದ್ದೇನೆ.`, `${name} ko dobara pooch raha hoon.`, `${name} ge matte keluttiddene.`),
+  nowAvailable: (name: string) =>
+    p(
+      `Good news: ${name} has it now. Should I reserve it?`,
+      `अच्छी ख़बर: ${name} में अब उपलब्ध है। रखवा दूँ?`,
+      `ಒಳ್ಳೆಯ ಸುದ್ದಿ: ${name} ನಲ್ಲಿ ಈಗ ಲಭ್ಯವಿದೆ. ಕಾಯ್ದಿರಿಸಲೇ?`,
+      `Achhi khabar: ${name} mein ab available hai. Rakhwa doon?`,
+      `Olleya suddi: ${name} nalli eega ide. Kaaydirisale?`,
+    ),
+  nowFull: (name: string) => p(`${name} doesn't have it now.`, `${name} में अब नहीं है।`, `${name} ನಲ್ಲಿ ಈಗ ಇಲ್ಲ.`, `${name} mein ab nahi hai.`, `${name} nalli eega illa.`),
+  stillMaybe: (name: string) =>
+    p(`${name} still isn't sure. Try again a little later.`, `${name} अभी भी पक्का नहीं बता पा रहा। थोड़ी देर बाद पूछिए।`, `${name} ಇನ್ನೂ ಖಚಿತವಾಗಿ ಹೇಳುತ್ತಿಲ್ಲ. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಕೇಳಿ.`, `${name} abhi bhi pakka nahi bata pa raha. Thodi der baad poochiye.`, `${name} innu khachitavaagi heluttilla. Swalpa samayada nantara keli.`),
   whichArea: p("Which area are you in? Or say near me.", "आप किस इलाक़े में हैं? या बोलिए मेरे पास।", "ನೀವು ಯಾವ ಏರಿಯಾದಲ್ಲಿ ಇದ್ದೀರಿ? ಅಥವಾ ನನ್ನ ಹತ್ತಿರ ಅನ್ನಿ.", "Aap kis ilaake mein hain? Ya boliye mere paas.", "Neevu yaava area alli iddira? Athava nanna hattira anni."),
   noisy: p(
     "Sorry, it's noisy. Please say just the area name.",

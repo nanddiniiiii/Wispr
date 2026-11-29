@@ -5,7 +5,7 @@ One request, end to end. Each stage says **where it runs** and whether it is **r
 | # | Stage | Where it runs | Real or simulated | Code |
 |---|---|---|---|---|
 | 1 | **Speech → text.** The user taps the mic and speaks English, Hindi, Kannada or a mix. | The user's browser (Chrome / Edge Web Speech API) | Real | [`client/src/voice/stt.ts`](../client/src/voice/stt.ts) |
-| 2 | **Understanding.** Hindi/Kannada script is transliterated; rules extract the need (bed type, oxygen, blood group, medicine name), the place phrase or "near me", corrections, commands, emergencies and the reply language. Vague requests ("I need help") get a question, not a guess. | Our server | Real | [`server/src/nlu/`](../server/src/nlu) |
+| 2 | **Understanding.** Hindi/Kannada script is transliterated; rules extract the need (bed type, oxygen, blood group, medicine name), the place phrase or "near me", corrections, commands, emergencies and the reply language. Vague requests ("I need help") get a question, not a guess; "medicine" gets "which one?"; a baby needing ICU becomes NICU. | Our server | Real | [`server/src/nlu/`](../server/src/nlu) |
 | 3 | **Locating.** A known area, any place name (Nominatim search, bounded to Bangalore) or the phone's GPS position. | Our server → OpenStreetMap Nominatim; the browser for GPS | Real | [`server/src/geo/osm.ts`](../server/src/geo/osm.ts) |
 | 4 | **Finding providers.** Nearby hospitals, pharmacies and blood banks from OpenStreetMap, filtered to the service (no dental / eye / diagnostic centres for beds; pharmacies only for medicines and oxygen; blood banks for blood), then ranked by **road** time. Falls back to demo places if the free services are busy. | Our server → Nominatim + OSRM | Real | [`server/src/geo/places.ts`](../server/src/geo/places.ts) |
 | 5 | **Calling.** 12 calls run in parallel. Each is its own state machine: dial, retry a busy line once, wait on hold, follow a transfer, answer questions back from the request, re-ask on a bad line, ask for a contact name, thank and hang up. The agent switches to Hindi or Kannada if the desk does. | Our server (Socket.io streams every line to the app live) | **The front desks are simulated** (random outcome and phrasing per call). In **desk mode** a real person answers by voice. | [`server/src/calls/`](../server/src/calls), [`server/src/sim/`](../server/src/sim), [`server/src/desk.ts`](../server/src/desk.ts) |
@@ -23,6 +23,20 @@ Phoning real hospitals with an automated caller, without their agreement, would 
 - **Polite use of free services.** Nominatim requests are queued at most one per second with a clear User-Agent, and all lookups are cached for 6 hours.
 - **Never stuck.** Map services down → demo places; no mic → typing or the guided demo; a hold call that never returns → "couldn't confirm" after 45 s.
 - **Safety first in wording.** Every result card says "Simulated result"; reservations say "Demo reservation completed"; the 108 ambulance prompt comes before anything else when someone isn't breathing.
+
+## Privacy
+
+- **Speech** is turned into text by the user's browser (Chrome / Edge send audio to their speech service).
+- **The text** goes to our server to be understood. It is not stored or logged.
+- **The place name** the user says (or their GPS position, only if they tap 📍 or say "near me") is sent to OpenStreetMap's Nominatim to find the location and nearby providers. Road routes come from the public OSRM server.
+- **Desk mode** is paired by a private code, so a desk only ever hears calls from its own caller's searches.
+
+## Safety and robustness
+
+- Every incoming message is validated; a malformed request is ignored, and one failing call is marked "call them directly" instead of crashing the search or the server.
+- One active search per user and at most 6 searches a minute, to protect the free map services.
+- Outside the area the map can cover, the app says it found nothing rather than offering far-away places.
+- "Ambulance" → the app tells you to call 108 at once (it doesn't dispatch ambulances), then helps find a bed.
 
 ## Accuracy
 
