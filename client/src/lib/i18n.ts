@@ -144,14 +144,9 @@ export const LIVE_DETAIL: Partial<Record<CallStatus, T>> = {
 };
 
 export const EXAMPLES: Record<Lang, string[]> = {
-  en: [
-    "I need an ICU bed with a ventilator near Malleshwaram, my father had a heart attack",
-    "Need O negative blood near BTM Layout, urgent",
-    "My son is having an allergic reaction, I need an EpiPen near Indiranagar",
-    "Oxygen cylinder near me",
-  ],
-  hi: ["मुझे मल्लेश्वरम के पास वेंटिलेटर वाला ICU बेड चाहिए, पापा को हार्ट अटैक आया है", "बीटीएम लेआउट के पास O नेगेटिव खून चाहिए", "सरकारी अस्पताल में ICU बेड चाहिए जयनगर के पास"],
-  kn: ["ನನ್ನ ಅಪ್ಪನಿಗೆ ಹೆಬ್ಬಾಳ ಹತ್ತಿರ ICU ಬೆಡ್ ಬೇಕು", "Yelahanka hattira insulin beku", "Koramangala alli O negative blood beku"],
+  en: ["I need an ICU bed near Jayanagar, my father had a heart attack"],
+  hi: ["जयनगर के पास ICU बेड चाहिए, पापा को हार्ट अटैक आया है"],
+  kn: ["ಜಯನಗರ ಹತ್ತಿರ ICU ಬೆಡ್ ಬೇಕು, ಅಪ್ಪನಿಗೆ ಹೃದಯಾಘಾತ ಆಗಿದೆ"],
 };
 
 export const fmt = {

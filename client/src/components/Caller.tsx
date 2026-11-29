@@ -81,7 +81,6 @@ export function Caller() {
         {/* ---------- Conversation ---------- */}
         <section aria-label="Conversation" className="flex flex-col gap-4">
           <div className="rounded-2xl border border-rule bg-paper p-5">
-            <p className="reg-label"><b>01</b> {UI.regRequest[L]}</p>
             <div className="min-h-[7.5rem]" aria-live="polite">
               {s.demo && <p className="mb-2 inline-flex rounded-md bg-orange/20 px-2 py-0.5 text-xs font-semibold text-orange-ink">{UI.demoBadge[L]}</p>}
               <p className="text-[1.375rem] font-semibold leading-[1.3] tracking-[-0.01em] sm:text-[1.5rem]">
@@ -140,7 +139,6 @@ export function Caller() {
                   <button onClick={c.useMyLocation} className="btn btn-line w-full">
                     <LocateFixed aria-hidden className="h-4 w-4" /> {UI.useLocation[L]}
                   </button>
-                  <QuickSettings lang={L} onLang={c.setChipLang} />
                   <div className="border-y border-rule py-1">
                     <Toggle on={Boolean(s.draft.govtOnly)} onClick={c.toggleGovt} title={UI.govtToggle[L]} desc={UI.govtToggleSub[L]} />
                   </div>
@@ -410,20 +408,18 @@ function Header({ lang, onLang }: { lang: Lang; onLang: (l: Lang) => void }) {
         </a>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <LangTabs lang={lang} onLang={onLang} />
-          <button onClick={toggle} aria-label={theme === "dark" ? "Switch to day chart" : "Switch to night chart"} className="btn btn-line !hidden !h-10 !min-h-10 !w-10 !px-0 sm:!inline-flex">
+          <button onClick={toggle} aria-label={theme === "dark" ? "Switch to day chart" : "Switch to night chart"} className="btn btn-line !h-10 !min-h-10 !w-10 !px-0">
             {theme === "dark" ? <Sun aria-hidden className="h-4 w-4" /> : <Moon aria-hidden className="h-4 w-4" />}
           </button>
           <div className="relative">
             <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" aria-label={UI.settings[lang]} className="btn btn-line !h-10 !min-h-10 !px-2.5">
               <SlidersHorizontal aria-hidden className="h-4 w-4" />
               <span className="hidden sm:inline">{UI.settings[lang]}</span>
-              <span title={s.connected ? "Connected" : "Connecting…"} className={`h-2 w-2 rounded-full ${s.connected ? "bg-ok-solid" : "bg-maybe-solid"}`} />
             </button>
             <Dropdown open={open} onClose={() => setOpen(false)} label={UI.settings[lang]}>
               <Toggle on={s.testMode} onClick={c.toggleTestMode} title="Test Mode" desc="Fixed random seed: the same search gives the same calls every time." />
               <Toggle on={s.interruptByVoice} onClick={c.toggleInterrupt} title="Interrupt by voice" desc="Start talking while the app speaks and it stops to listen." />
               <Toggle on={s.sounds} onClick={c.toggleSounds} title="Sounds" desc="Dial tones while calling, a chime when a bed is found." />
-              <Toggle on={theme === "dark"} onClick={toggle} title={UI.theme[lang]} desc="Navy chart for night corridors. Remembered on this device." />
               <div className="mx-2 my-2 border-t border-rule" />
               <dl className="space-y-1 px-2 pb-1 text-xs text-ink-2">
                 <div className="flex justify-between gap-3">

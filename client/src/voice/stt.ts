@@ -101,6 +101,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     const started = Date.now();
     let loudSince = 0;
     let quietSince = 0;
+    let lastActivity = 0;
 
     const cleanup = () => {
       cancelAnimationFrame(raf);
@@ -165,7 +166,9 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     const silenceTimer = setTimeout(() => {
       if (!heard) done(null);
     }, opts.silenceMs ?? 8000);
-    const maxTimer = setTimeout(finish, 15_000);
+    // People pause mid-sentence ("ICU bed… near Jayanagar"): keep listening until they have been quiet
+    // for a while after their last word, up to 25 seconds in all.
+    const maxTimer = setTimeout(finish, 25_000);
 
     if (useSarvam) {
       try {
@@ -181,7 +184,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     if (Ctor) {
       rec = new Ctor();
       rec.lang = LANG_CODE[opts.lang];
-      rec.continuous = false;
+      rec.continuous = true; // don't stop at the first pause
       rec.interimResults = true;
       rec.maxAlternatives = 1;
       rec.onspeechstart = () => {
@@ -200,6 +203,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
         }
         srText = final || srText;
         heard = true;
+        lastActivity = Date.now();
         opts.onInterim?.((final + " " + interim).trim());
       };
       rec.onerror = (e: any) => {
@@ -208,8 +212,8 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
         // no-speech / aborted / network with Sarvam: let the level meter and the recorder decide
       };
       rec.onend = () => {
+        // The recogniser can stop on its own; the pause timer below decides when the user is done.
         srEnded = true;
-        if (heard) finish();
       };
       try {
         // Newer Chrome can listen to our cleaned-up track; older ones ignore the argument.
@@ -224,19 +228,26 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
       }
     }
 
-    // Level meter: notices speech (and its end) when the browser recogniser is missing or quiet.
+    // End of speech: 1.8 s with no new words (from the recogniser), or, when there is no recogniser
+    // or it has stopped, 1.8 s below speaking level on the mic. Background noise alone doesn't keep it open
+    // while the recogniser is running, because only recognised words count then.
+    const PAUSE_MS = 1800;
     const tick = () => {
       const lvl = micLevel();
       const now = Date.now();
+      const meterCounts = !Ctor || srEnded;
       if (lvl > 0.045) {
         loudSince ||= now;
         quietSince = 0;
-        if (now - loudSince > 180) heard = true;
+        if (now - loudSince > 180) {
+          heard = true;
+          if (meterCounts) lastActivity = now;
+        }
       } else {
         loudSince = 0;
         quietSince ||= now;
-        if (heard && srEnded && now - quietSince > 1200 && now - started > 800) return finish();
       }
+      if (heard && lastActivity && now - lastActivity > PAUSE_MS && now - started > 800) return finish();
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
