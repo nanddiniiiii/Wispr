@@ -56,10 +56,18 @@ app.post("/api/understand", async (req, res) => {
 /** Which optional AI layers are on (keys live only in the server's environment). */
 app.get("/api/config", async (_req, res) => {
   const err = (e: { message: string; at: number }) => (e.at ? { error: e.message.slice(0, 300), minutesAgo: Math.round((Date.now() - e.at) / 60000) } : undefined);
-  res.json({ gemini: geminiEnabled(), sarvam: sarvamEnabled(), model: await geminiModel(), lastErrors: { gemini: err(geminiLastError), sarvam: err(sarvamLastError) }, lastSpeech: lastStt ? { ...lastStt, minutesAgo: Math.round((Date.now() - lastStt.at) / 60000) } : undefined });
+  res.json({ gemini: geminiEnabled(), sarvam: sarvamEnabled(), model: await geminiModel(), lastErrors: { gemini: err(geminiLastError), sarvam: err(sarvamLastError) }, events: clientEvents.slice(-25).map((x) => `${Math.round((Date.now() - x.at) / 1000)}s ago: ${x.e}`), lastSpeech: lastStt ? { ...lastStt, minutesAgo: Math.round((Date.now() - lastStt.at) / 60000) } : undefined });
 });
 
 /** Speech-to-text (Sarvam, optional): Indian accents and mixed English / Hindi / Kannada. */
+/** Recent voice-flow events from phones (step names and counts only; never what the user said). */
+const clientEvents: { at: number; e: string }[] = [];
+app.post("/api/diag", express.text({ type: () => true, limit: "4kb" }), (req, res) => {
+  const e = String(req.body ?? "").slice(0, 300);
+  if (e) clientEvents.push({ at: Date.now(), e });
+  while (clientEvents.length > 40) clientEvents.shift();
+  res.status(204).end();
+});
 let lastStt: { at: number; bytes: number; ok: boolean; words: number; diag: unknown } | null = null;
 app.post("/api/stt", express.raw({ type: () => true, limit: "4mb" }), async (req, res) => {
   if (!sarvamEnabled()) return res.status(503).json({ error: "no-sarvam" });

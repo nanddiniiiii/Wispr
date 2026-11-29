@@ -25,6 +25,7 @@ import { stepPhrase } from "../lib/directions";
 import type { HandoverInfo } from "../components/Handover";
 import { haversineKm } from "@swarm/shared";
 import { getConfig } from "../lib/config";
+import { diag } from "../lib/diag";
 
 export type Phase = "idle" | "listening" | "askNeed" | "askMedicine" | "askArea" | "confirming" | "swarming" | "summary" | "holding" | "done";
 type Ctx = "request" | "need" | "medicine" | "area" | "confirm" | "command" | "yesno" | "swarm";
@@ -267,6 +268,7 @@ export class Controller {
     // While calls run, the mic listens for "stop"; pause it so it doesn't hear the app's own voice.
     if (this.state.phase === "swarming" && this.state.micOn) stopListening();
     this.set({ appSaid: shown(ph, this.state.lang), speaking: true });
+    diag(`say "${ph.en.slice(0, 60)}"`);
     if (this.state.interruptByVoice) void startBargeIn(() => cancelSpeech());
     await speakPhrase(ph, this.state.lang, { rate: opts.slow ? 0.85 : 1.02 });
     stopBargeIn();
@@ -292,10 +294,12 @@ export class Controller {
     await sleep(250);
     if (t !== this.token) return;
     this.set({ micOn: true, interim: "" });
+    diag(`listen ${ctx} phase=${this.state.phase}`);
     try {
       const r = await listenOnce({ lang: this.state.chipLang, silenceMs, onInterim: (text) => this.set({ interim: text }) });
       if (t !== this.token) return;
       this.set({ micOn: false });
+      diag(r ? `heard ${ctx} via=${r.via} words=${r.text.split(/\s+/).length} conf=${r.confidence.toFixed(2)}` : `nothing ${ctx}`);
       if (!r) return this.onSilence(ctx);
       this.silenceCount = 0;
       this.set({ userSaid: r.text, interim: "", heardVia: r.via, tapHint: false });
@@ -303,6 +307,7 @@ export class Controller {
     } catch (e) {
       this.set({ micOn: false });
       const msg = (e as Error).message;
+      diag(`mic-error ${ctx} ${msg}`);
       this.set({ error: msg === "mic-blocked" ? "mic-blocked" : msg === "unsupported" ? "unsupported" : "network" });
       if (ctx === "confirm") return this.noMicFallback(ctx, silenceMs, t);
     }
@@ -530,6 +535,7 @@ export class Controller {
   }
 
   private async onSilence(ctx: Ctx): Promise<void> {
+    diag(`silence ${ctx} count=${this.silenceCount}`);
     if (ctx === "confirm") return this.startSwarm(); // nobody objected within 3 seconds
     if (ctx === "swarm") return; // quiet during calls is fine
     // After the answer, silence just means the user is reading: stop listening and wait for a tap.
