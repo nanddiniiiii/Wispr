@@ -62,6 +62,9 @@ export function HospitalCard({ call, listening, onListen, rank, lang }: Props) {
         ))}
       </div>
 
+      {["AVAILABLE", "MAYBE", "FULL", "NO_ANSWER"].includes(call.status) && !call.human && (
+        <p className="mt-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-soft">{UI.simulated[lang]}</p>
+      )}
       <footer className="mt-2 flex items-center justify-between gap-2 text-xs">
         <p className="min-w-0 truncate text-ink-soft">
           {call.status === "AVAILABLE" && call.contact ? (

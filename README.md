@@ -24,6 +24,8 @@ Swarm Caller is voice-first on both sides:
 | Blood, by group | Blood banks + hospitals | "need AB negative blood in Koramangala" |
 | Medicines | Pharmacies + hospitals | "EpiPen / antivenom / insulin / rabies vaccine near Yelahanka" |
 
+📄 **For judges:** [How it works, stage by stage (real vs simulated)](docs/HOW_IT_WORKS.md) · [Evaluation report (method, results, failures, reproduce)](docs/EVALUATION.md)
+
 ### What is real and what is simulated
 
 - **Real:** the places (hospitals, pharmacies and blood banks from **OpenStreetMap**, with real phone numbers where OSM has them), place search for any locality or landmark (**Nominatim**), and road distances, drive times and routes (**OSRM**). No API keys.

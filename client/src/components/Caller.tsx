@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AREAS, NEED_SHORT, type Lang, type Place, type RankedOption } from "@swarm/shared";
+import { AREAS, NEED_SHORT, type Lang, type NeedKind, type Place, type RankedOption } from "@swarm/shared";
 import { useController } from "../flow/useController";
 import { MicButton } from "./MicButton";
 import { SwarmMap } from "./SwarmMap";
@@ -15,6 +15,7 @@ export function Caller() {
   const { state: s, c } = useController();
   const L = s.chipLang;
   const [typed, setTyped] = useState("");
+  const [deskHelp, setDeskHelp] = useState(false);
   const [showType, setShowType] = useState(false);
   const [startedAt, setStartedAt] = useState<number>();
   const [now, setNow] = useState(Date.now());
@@ -78,8 +79,9 @@ export function Caller() {
         <section className="flex flex-col gap-4">
           <div className="rounded-2xl border border-line bg-card p-5 shadow-sm">
             <div className="min-h-[96px]" aria-live="polite">
-              <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand">
+              <p className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand">
                 Swarm Caller
+                <span className="rounded-full bg-paper px-2 py-0.5 normal-case tracking-normal text-ink-soft">📍 {UI.prototype[L]}</span>
                 {s.demo && <span className="rounded-full bg-maybe-soft px-2 py-0.5 normal-case tracking-normal text-maybe">{UI.demoBadge[L]}</span>}
               </p>
               <p className="mt-1 text-lg font-semibold leading-snug">
@@ -119,15 +121,34 @@ export function Caller() {
                       <span className="block text-xs text-white/70">{UI.demoSub[L]}</span>
                     </span>
                   </button>
-                  <button onClick={c.useMyLocation} className="w-full rounded-xl border border-brand px-4 py-2.5 text-sm font-semibold text-brand hover:bg-brand-soft">
-                    {UI.useLocation[L]}
-                  </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button onClick={c.useMyLocation} className="rounded-xl border border-brand px-3 py-2.5 text-sm font-semibold text-brand hover:bg-brand-soft">
+                      {UI.useLocation[L]}
+                    </button>
+                    <button onClick={() => setDeskHelp(true)} className="rounded-xl border border-brand px-3 py-2.5 text-left text-sm font-semibold text-brand hover:bg-brand-soft">
+                      📱 {UI.deskTitle[L]}
+                      <span className="block text-[11px] font-normal text-ink-soft">{UI.deskSub[L]}</span>
+                    </button>
+                  </div>
                   <p className="pt-2 text-center text-xs font-medium text-ink-soft">{UI.orSay[L]}</p>
                   {EXAMPLES[L].map((e) => (
                     <button key={e} onClick={() => c.submitText(e)} className="block w-full rounded-lg border border-line px-3 py-2 text-left text-sm hover:border-brand hover:bg-brand-soft">
                       “{e}”
                     </button>
                   ))}
+                </div>
+              )}
+
+              {s.phase === "askNeed" && (
+                <div>
+                  <p className="mb-2 text-center text-xs font-medium text-ink-soft">{UI.whatNeedTitle[L]}</p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {(["ICU", "ICU_VENTILATOR", "ER", "NICU", "OXYGEN", "BLOOD", "MEDICINE"] as NeedKind[]).map((n) => (
+                      <button key={n} onClick={() => c.pickNeed(n)} className="rounded-full border border-brand px-3 py-1.5 text-sm font-medium text-brand hover:bg-brand-soft">
+                        {NEED_SHORT[n][L]}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -270,6 +291,7 @@ export function Caller() {
       </main>
 
       {s.panel === "directions" && s.panelPlaceId && panelPlace && <DirectionsPanel lang={L} place={panelPlace} route={s.route?.placeId === s.panelPlaceId} contact={s.summary?.options.find((o) => o.placeId === s.panelPlaceId)?.contact} onClose={c.closePanel} />}
+      {deskHelp && <DeskHelp lang={L} desks={s.desksOnline} onClose={() => setDeskHelp(false)} />}
       {s.panel === "share" && s.summary && <SharePanel lang={L} options={s.summary.options} onClose={c.closePanel} />}
 
       {s.phase !== "idle" && (
@@ -317,7 +339,10 @@ function Header(p: { lang: Lang; onLang: (l: Lang) => void; testMode: boolean; o
               {UI.install[p.lang]}
             </button>
           )}
-          <div role="radiogroup" aria-label="Speech language" className="flex rounded-full border border-line p-0.5 text-xs font-semibold">
+          <span className="hidden text-xs font-medium text-ink-soft md:inline" title={UI.langHelp[p.lang]}>
+            {UI.langLabel[p.lang]}
+          </span>
+          <div role="radiogroup" aria-label={`${UI.langLabel[p.lang]}: ${UI.langHelp[p.lang]}`} title={UI.langHelp[p.lang]} className="flex rounded-full border border-line p-0.5 text-xs font-semibold">
             {(["en", "hi", "kn"] as Lang[]).map((l) => (
               <button key={l} role="radio" aria-checked={p.lang === l} onClick={() => p.onLang(l)} className={`rounded-full px-2.5 py-1 ${p.lang === l ? "bg-brand text-white" : "text-ink-soft"}`}>
                 {l === "en" ? "EN" : l === "hi" ? "हिं" : "ಕ"}
@@ -340,6 +365,9 @@ function Header(p: { lang: Lang; onLang: (l: Lang) => void; testMode: boolean; o
             {open && (
               <div className="absolute right-0 mt-2 w-72 space-y-3 rounded-xl border border-line bg-card p-4 text-sm shadow-lg">
                 <Toggle on={p.testMode} onClick={p.onTest} title="Test Mode" desc="Fixed random seed: every run gives the same calls. Busy lines retry after 8 s." />
+                <p className="rounded-lg bg-paper p-2 text-xs text-ink-soft">
+                  <b className="text-ink">{UI.langLabel[p.lang]}:</b> {UI.langHelp[p.lang]}
+                </p>
                 <Toggle on={theme === "dark"} onClick={toggle} title={UI.theme[p.lang]} desc="Easier on the eyes at night. Remembered on this device." />
                 <Toggle on={p.sounds} onClick={p.onSounds} title="Sounds" desc="Dial tones while calling, and a chime when a bed is found." />
                 {canInstall && (
@@ -578,7 +606,71 @@ function HowItWorks({ lang }: { lang: Lang }) {
       <div className="mt-4 rounded-xl bg-ok-soft/60 p-3">
         <p className="text-xs font-bold text-ok">{UI.testedTitle[lang]}</p>
         <p className="mt-1 text-xs text-ink">{UI.testedBody[lang]}</p>
+        <a href="https://github.com/nanddiniiiii/Wispr/blob/main/docs/EVALUATION.md" target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-semibold text-brand underline">
+          Evaluation report: method, failures, how to reproduce ↗
+        </a>
       </div>
+      <details className="mt-3 rounded-xl border border-line p-3 text-xs">
+        <summary className="cursor-pointer font-bold">{UI.underTitle[lang]}</summary>
+        <table className="mt-2 w-full text-left">
+          <tbody className="align-top [&_td]:py-1 [&_td]:pr-2">
+            <tr><td className="font-semibold">Speech → text</td><td>Your browser's speech recogniser (on your phone)</td><td className="text-ok">Real</td></tr>
+            <tr><td className="font-semibold">Understanding</td><td>Rules on our server: need, blood group, medicine, place, corrections, language</td><td className="text-ok">Real</td></tr>
+            <tr><td className="font-semibold">Finding places</td><td>OpenStreetMap (Nominatim): any locality; nearby hospitals, pharmacies, blood banks</td><td className="text-ok">Real</td></tr>
+            <tr><td className="font-semibold">Distances & routes</td><td>OSRM road routing</td><td className="text-ok">Real</td></tr>
+            <tr><td className="font-semibold">Phone calls</td><td>12 calls in parallel on our server; front desks are simulated (or a person in desk mode)</td><td className="text-maybe">Simulated</td></tr>
+            <tr><td className="font-semibold">Reading replies</td><td>Classifier on our server reads only the words + speech confidence</td><td className="text-ok">Real</td></tr>
+            <tr><td className="font-semibold">App's voice</td><td>Your device's text-to-speech</td><td className="text-ok">Real</td></tr>
+          </tbody>
+        </table>
+        <a href="https://github.com/nanddiniiiii/Wispr/blob/main/docs/HOW_IT_WORKS.md" target="_blank" rel="noreferrer" className="mt-1 inline-block font-semibold text-brand underline">
+          Full technical walkthrough ↗
+        </a>
+      </details>
     </div>
+  );
+}
+
+function DeskHelp({ lang, desks, onClose }: { lang: Lang; desks: number; onClose: () => void }) {
+  const url = `${window.location.origin}/desk`;
+  const steps: Record<Lang, string[]> = {
+    en: [
+      `On a second phone, open ${url} in Chrome and allow the microphone. Keep it open.`,
+      "On this device, ask for something, e.g. “ICU bed near Malleshwaram”.",
+      "The second phone rings as the nearest hospital. Tap Answer and reply out loud, e.g. “Yes, one bed is free, ask for Dr. Rao”.",
+      "Watch that hospital's card here turn green with your answer and contact name.",
+    ],
+    hi: [
+      `दूसरे फ़ोन पर Chrome में ${url} खोलें और माइक की अनुमति दें। इसे खुला रखें।`,
+      "इस डिवाइस पर कुछ माँगें, जैसे “मल्लेश्वरम के पास ICU बेड”।",
+      "दूसरा फ़ोन सबसे पास के अस्पताल की तरह बजेगा। जवाब दें पर टैप करें और बोलकर जवाब दें, जैसे “हाँ जी, एक बेड खाली है, डॉक्टर राव से मिलिए”।",
+      "यहाँ उस अस्पताल का कार्ड आपके जवाब के साथ हरा हो जाएगा।",
+    ],
+    kn: [
+      `ಎರಡನೇ ಫೋನ್‌ನಲ್ಲಿ Chrome ನಲ್ಲಿ ${url} ತೆರೆಯಿರಿ, ಮೈಕ್ ಅನುಮತಿಸಿ. ಅದನ್ನು ತೆರೆದೇ ಇಡಿ.`,
+      "ಈ ಸಾಧನದಲ್ಲಿ ಏನಾದರೂ ಕೇಳಿ, ಉದಾ “ಮಲ್ಲೇಶ್ವರಂ ಹತ್ತಿರ ICU ಬೆಡ್”.",
+      "ಎರಡನೇ ಫೋನ್ ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆಯಾಗಿ ರಿಂಗ್ ಆಗುತ್ತದೆ. ಉತ್ತರಿಸಿ ಒತ್ತಿ, ಮಾತನಾಡಿ ಉತ್ತರಿಸಿ.",
+      "ಇಲ್ಲಿ ಆ ಆಸ್ಪತ್ರೆಯ ಕಾರ್ಡ್ ನಿಮ್ಮ ಉತ್ತರದೊಂದಿಗೆ ಹಸಿರಾಗುತ್ತದೆ.",
+    ],
+  };
+  return (
+    <Modal onClose={onClose} title={`📱 ${UI.deskTitle[lang]}`}>
+      <ol className="list-decimal space-y-2 pl-5 text-sm">
+        {steps[lang].map((st) => (
+          <li key={st}>{st}</li>
+        ))}
+      </ol>
+      <p className={`mt-3 rounded-lg px-3 py-2 text-xs font-semibold ${desks ? "bg-ok-soft text-ok" : "bg-paper text-ink-soft"}`}>
+        {desks ? `✓ ${desks} desk${desks > 1 ? "s" : ""} connected and ready` : "No desk connected yet"}
+      </p>
+      <div className="mt-3 flex gap-2">
+        <button onClick={() => void navigator.clipboard?.writeText(url)} className="flex-1 rounded-lg border border-line py-2 text-sm font-semibold">
+          Copy desk link
+        </button>
+        <a href="/desk" target="_blank" rel="noreferrer" className="flex-1 rounded-lg bg-brand py-2 text-center text-sm font-semibold text-white">
+          Open desk here ↗
+        </a>
+      </div>
+    </Modal>
   );
 }

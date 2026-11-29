@@ -102,6 +102,8 @@ export interface FoundPlace {
   area: string;
   phone?: string;
   category: "hospital" | "pharmacy" | "blood_bank";
+  /** OpenStreetMap type, e.g. "hospital", "clinic", "pharmacy". */
+  osmType: string;
 }
 
 /** Hospitals / pharmacies / blood banks within a box around a point. */
@@ -126,15 +128,25 @@ export async function searchNearby(query: "hospital" | "pharmacy" | "blood bank"
           area: localityOf(r),
           phone: cleanPhone(r.extratags?.phone ?? r.extratags?.["contact:phone"]),
           category,
+          osmType: r.type,
         }));
     }),
   );
 }
 
-function cleanPhone(p?: string): string | undefined {
+/** Normalise to international format: "+91 80 2297 7213" (landline) or "+91 98450 12345" (mobile). */
+export function cleanPhone(p?: string): string | undefined {
   if (!p) return undefined;
-  const first = p.split(/[;,/]/)[0].trim();
-  return /\d{6,}/.test(first.replace(/\D/g, "")) ? first : undefined;
+  let d = p.split(/[;,/]/)[0].replace(/\D/g, "");
+  if (d.startsWith("0091")) d = d.slice(4);
+  else if (d.length === 12 && d.startsWith("91")) d = d.slice(2);
+  else if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
+  if (d.length === 8) d = `80${d}`; // Bengaluru landline written without its area code
+  if (d.length !== 10) return undefined;
+  // Bengaluru landlines are 80 + 8 digits (the dialled number is the same either way; this only affects display).
+  if (d.startsWith("80")) return `+91 80 ${d.slice(2, 6)} ${d.slice(6)}`;
+  if (/^[6-9]/.test(d)) return `+91 ${d.slice(0, 5)} ${d.slice(5)}`;
+  return `+91 ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`;
 }
 
 export interface RoadLeg {

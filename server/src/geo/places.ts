@@ -24,6 +24,27 @@ const QUERIES: Record<NeedKind, ("hospital" | "pharmacy" | "blood bank")[]> = {
   BLOOD: ["blood bank", "hospital"],
 };
 
+/** Places that are not useful for a bed / blood / medicine request, by name. */
+const NOT_ACUTE = /dental|dentist|denta|orthodont|diagnostic|scan|imaging|x-?ray|laborator|\blab\b|pathology|eye|optic|vision|netra|nethra|skin|derma|cosmetic|aesthetic|hair|ayurved|homoeo|homeo|unani|siddha|physio|rehab|fertility|ivf|dialysis cent|veterinar|\bvet\b|animal|\bpet\b|nursing college|medical college|institute of dental|ent clinic|psychiatr|de-?addiction|wellness|spa\b|yoga|naturopath/i;
+const NEONATAL = /child|children|kids|paediatric|pediatric|women|mother|maternity|matru|neonat|baby|motherhood|cloudnine|rainbow|multi|general|government|medical college hospital/i;
+
+/**
+ * Keep only providers that plausibly offer the service:
+ * beds need a real hospital (not a clinic, lab, dental or eye centre); NICU prefers children's /
+ * maternity / general hospitals; medicines and oxygen come from pharmacies and hospitals; blood from
+ * blood banks and hospitals.
+ */
+function suits(f: FoundPlace, need: NeedKind): boolean {
+  if (/veterinar|\bvet\b|animal|\bpet\b/i.test(f.name)) return false;
+  if (f.category === "pharmacy") return need === "MEDICINE" || need === "OXYGEN";
+  if (f.category === "blood_bank") return need === "BLOOD";
+  // hospitals
+  if (f.osmType !== "hospital") return false; // clinics / doctors' offices don't have ICU beds or blood stock
+  if (NOT_ACUTE.test(f.name)) return false;
+  if (need === "NICU") return NEONATAL.test(f.name) || !/clinic|centre|center|nursing home|cardio|cardiac|heart|cancer|onco|ortho|neuro|spine|kidney|nephro|uro|psych/i.test(f.name);
+  return true;
+}
+
 /** Stable pseudo-random number 0..1 from a string (so a place keeps its personality). */
 function hash01(s: string, salt = 0): number {
   let h = 2166136261 ^ salt;
@@ -85,7 +106,7 @@ export async function planCalls(need: NeedKind, origin: Origin, wide = false, of
     for (const q of QUERIES[need]) found.push(...(await searchNearby(q, origin, radius)));
     // De-duplicate (same name close together) and keep the nearest few.
     const seen = new Set<string>();
-    const unique = found.filter((f) => {
+    const unique = found.filter((f) => suits(f, need)).filter((f) => {
       const key = f.name.toLowerCase().replace(/[^a-z]/g, "").slice(0, 18);
       if (seen.has(key)) return false;
       seen.add(key);

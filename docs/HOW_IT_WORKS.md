@@ -1,0 +1,29 @@
+# How Swarm Caller works (for judges)
+
+One request, end to end. Each stage says **where it runs** and whether it is **real** or **simulated**.
+
+| # | Stage | Where it runs | Real or simulated | Code |
+|---|---|---|---|---|
+| 1 | **Speech → text.** The user taps the mic and speaks English, Hindi, Kannada or a mix. | The user's browser (Chrome / Edge Web Speech API) | Real | [`client/src/voice/stt.ts`](../client/src/voice/stt.ts) |
+| 2 | **Understanding.** Hindi/Kannada script is transliterated; rules extract the need (bed type, oxygen, blood group, medicine name), the place phrase or "near me", corrections, commands, emergencies and the reply language. Vague requests ("I need help") get a question, not a guess. | Our server | Real | [`server/src/nlu/`](../server/src/nlu) |
+| 3 | **Locating.** A known area, any place name (Nominatim search, bounded to Bangalore) or the phone's GPS position. | Our server → OpenStreetMap Nominatim; the browser for GPS | Real | [`server/src/geo/osm.ts`](../server/src/geo/osm.ts) |
+| 4 | **Finding providers.** Nearby hospitals, pharmacies and blood banks from OpenStreetMap, filtered to the service (no dental / eye / diagnostic centres for beds; pharmacies only for medicines and oxygen; blood banks for blood), then ranked by **road** time. Falls back to demo places if the free services are busy. | Our server → Nominatim + OSRM | Real | [`server/src/geo/places.ts`](../server/src/geo/places.ts) |
+| 5 | **Calling.** 12 calls run in parallel. Each is its own state machine: dial, retry a busy line once, wait on hold, follow a transfer, answer questions back from the request, re-ask on a bad line, ask for a contact name, thank and hang up. The agent switches to Hindi or Kannada if the desk does. | Our server (Socket.io streams every line to the app live) | **The front desks are simulated** (random outcome and phrasing per call). In **desk mode** a real person answers by voice. | [`server/src/calls/`](../server/src/calls), [`server/src/sim/`](../server/src/sim), [`server/src/desk.ts`](../server/src/desk.ts) |
+| 6 | **Reading replies.** The classifier sees only the words and the speech confidence (never the simulator's hidden truth) and returns available / maybe / full / similar / hold / transfer / question / unclear. A shaky "yes" is asked again and never shown as Available. | Our server | Real | [`server/src/classify/classifier.ts`](../server/src/classify/classifier.ts) |
+| 7 | **Answering.** Ranked top 3 (available first, then by road time), spoken in the user's language; "call the first one" makes a second call to reserve it (simulated), then shows the OSRM road route and directions. | Server (ranking, route) + browser (speech, map) | Ranking and route real; the reservation is simulated and labelled "Demo reservation completed" | [`client/src/flow/controller.ts`](../client/src/flow/controller.ts) |
+| 8 | **Speaking.** The app's replies in English, Hindi or Kannada; native voices when the device has them. | The user's device text-to-speech | Real | [`client/src/voice/tts.ts`](../client/src/voice/tts.ts) |
+
+## Why the calls are simulated
+
+Phoning real hospitals with an automated caller, without their agreement, would be spam and could tie up an emergency line. A real deployment would use a telephony provider (Exotel / Twilio) with partner hospitals that opt in. Everything around the call is real, so swapping the simulated front desk for a phone line changes one component: the `Receptionist` interface in [`server/src/sim/receptionist.ts`](../server/src/sim/receptionist.ts), which desk mode already implements with a real human.
+
+## Reliability choices
+
+- **No API keys.** Every external service used is free and keyless; `docker compose up` is enough.
+- **Polite use of free services.** Nominatim requests are queued at most one per second with a clear User-Agent, and all lookups are cached for 6 hours.
+- **Never stuck.** Map services down → demo places; no mic → typing or the guided demo; a hold call that never returns → "couldn't confirm" after 45 s.
+- **Safety first in wording.** Every result card says "Simulated result"; reservations say "Demo reservation completed"; the 108 ambulance prompt comes before anything else when someone isn't breathing.
+
+## Accuracy
+
+See [EVALUATION.md](EVALUATION.md): method, results, the one failure, the limits, and how to reproduce.

@@ -107,14 +107,16 @@ function needOf(t: string, raw: string): { need?: NeedKind; detail?: string } {
   if (has(t, /\b(oxygen|o2|oksijan|cylinder|concentrator|silendar)\b/)) return { need: "OXYGEN" };
   if (has(t, /\b(medicine|medicines|tablet|tablets|injection|dawa|dawai|davai|aushadhi|aushadha|drug)\b/)) return { need: "MEDICINE" };
   if (has(t, /\b(emergency room|emergency bed|casualty|er bed|trauma|emergency ward|emarjensi)\b/)) return { need: "ER" };
-  if (has(t, /\b(bed|admit|admission|hospital)\b/)) return { need: "ER" };
+  // "a bed" / "admit him" without more detail: an emergency room bed is the safe first stop.
+  // A bare "hospital" or "help" is NOT enough: the app asks what is needed.
+  if (has(t, /\b(bed|admit|admission)\b/)) return { need: "ER" };
   return {};
 }
 
 const NEAR_ME = /\b(near me|nearby|near by|around me|my location|current location|where i am|mere paas|mere pass|mere aas paas|aas paas|yahan|nanna hattira|illi hattira|hattiradalli|nearest)\b/;
 
 const STOP_WORDS = new Set(
-  "a an the my our me i we us please urgent urgently now right asap quickly fast immediately need needs want looking for find get bed beds icu nicu ventilator oxygen cylinder blood medicine hospital hospitals pharmacy area place mujhe hume humein chahiye chahie jaldi abhi koi ek bed beku nanage bega eega yaava any some is are be there here road".split(" "),
+  "a an the my our me i we us please urgent urgently now right asap quickly fast immediately need needs want looking for find get bed beds icu nicu ventilator oxygen cylinder blood medicine hospital hospitals pharmacy area place mujhe hume humein chahiye chahie jaldi abhi koi ek bed beku nanage bega eega yaava any some is are be there here road help someone somebody anyone emergency madad sahayam sahaya can you".split(" "),
 );
 
 function cleanPlace(p: string): string | undefined {

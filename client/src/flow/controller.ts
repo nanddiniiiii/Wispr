@@ -19,8 +19,8 @@ import { startBargeIn, stopBargeIn } from "../voice/bargeIn";
 import { playChime, playDialBurst, playTick, setSoundsEnabled } from "../voice/sounds";
 import { SAY, join, shown, summaryPhrase, type Phrase } from "../lib/phrases";
 
-export type Phase = "idle" | "listening" | "askArea" | "confirming" | "swarming" | "summary" | "holding" | "done";
-type Ctx = "request" | "area" | "confirm" | "command" | "yesno" | "swarm";
+export type Phase = "idle" | "listening" | "askNeed" | "askArea" | "confirming" | "swarming" | "summary" | "holding" | "done";
+type Ctx = "request" | "need" | "area" | "confirm" | "command" | "yesno" | "swarm";
 
 export interface Understanding {
   need?: NeedKind;
@@ -140,6 +140,8 @@ export class Controller {
   private holdWaiter?: (r: { kept: boolean | null; transcript: TranscriptLine[] }) => void;
   private countdownTimer?: number;
   private lastPhrase?: Phrase;
+  /** A place mentioned before we knew what was needed ("I need help near Jayanagar"). */
+  private pendingPlace?: Pick<Understanding, "areaId" | "placeText" | "nearMe">;
 
   constructor() {
     this.socket = io({ transports: ["websocket", "polling"] });
@@ -303,6 +305,19 @@ export class Controller {
     void this.confirm();
   };
 
+  /** Tap a need button ("Oxygen", "Blood", ...). */
+  pickNeed = (need: NeedKind) => {
+    stopListening();
+    cancelSpeech();
+    this.set({ draft: { ...this.state.draft, need, needDetail: undefined } });
+    const place = this.pendingPlace;
+    this.pendingPlace = undefined;
+    if (place && (place.areaId || place.placeText || place.nearMe)) return void this.locateAndConfirm(place);
+    if (this.state.draft.origin) return void this.confirm();
+    this.set({ phase: "askArea", areaButtons: [] });
+    void this.say(SAY.whichArea).then(() => this.listen("area"));
+  };
+
   useMyLocation = () => {
     stopListening();
     cancelSpeech();
@@ -334,6 +349,7 @@ export class Controller {
     clearInterval(this.countdownTimer);
     if (this.state.swarmId && this.state.phase === "swarming") this.socket.emit("swarm:stop", { swarmId: this.state.swarmId });
     const s = this.state;
+    this.pendingPlace = undefined;
     const keep = { chipLang: s.chipLang, lang: s.chipLang, testMode: s.testMode, interruptByVoice: s.interruptByVoice, desksOnline: s.desksOnline, connected: s.connected, sounds: s.sounds };
     this.state = { ...initial(), ...keep };
     this.listeners.forEach((l) => l());
@@ -360,6 +376,8 @@ export class Controller {
   // ---------- flow ----------
   private ctxForPhase(): Ctx {
     switch (this.state.phase) {
+      case "askNeed":
+        return "need";
       case "askArea":
         return "area";
       case "confirming":
@@ -378,7 +396,7 @@ export class Controller {
     if (ctx === "confirm") return this.startSwarm(); // nobody objected within 3 seconds
     if (ctx === "swarm") return; // quiet during calls is fine
     this.silenceCount++;
-    const prompt = ctx === "area" ? SAY.whichArea : ctx === "command" ? SAY.nextPrompt : ctx === "yesno" ? null : SAY.hint;
+    const prompt = ctx === "area" ? SAY.whichArea : ctx === "need" ? SAY.whatNeed : ctx === "command" ? SAY.nextPrompt : ctx === "yesno" ? null : SAY.hint;
     if (this.silenceCount === 1) {
       await this.say(join(SAY.repeatSlow, prompt ?? this.lastPhrase ?? SAY.hint), { slow: true });
       return this.listen(ctx);
@@ -401,6 +419,7 @@ export class Controller {
     const saysPlace = Boolean(u.areaId || u.placeText || u.nearMe);
     switch (ctx) {
       case "request":
+      case "need":
       case "area":
         return this.takeRequest(u);
       case "confirm":
@@ -426,8 +445,11 @@ export class Controller {
     }
   }
 
-  private async takeRequest(u: Understanding): Promise<void> {
+  private async takeRequest(input: Understanding): Promise<void> {
+    let u = input;
     const d = this.state.draft;
+    // Someone in distress with no specific need ("help, he collapsed"): an emergency room is the right first stop.
+    if (!u.need && !d.need && u.emergency) u = { ...u, need: "ER" };
     const needChanged = u.need && u.need !== d.need;
     this.set({
       draft: {
@@ -438,12 +460,21 @@ export class Controller {
         patientAge: u.patientAge ?? d.patientAge,
       },
     });
+    // Vague request ("I need help"): ask what is needed instead of guessing. Keep any place they gave.
+    if (!this.state.draft.need) {
+      if (u.areaId || u.placeText || u.nearMe) this.pendingPlace = { areaId: u.areaId, placeText: u.placeText, nearMe: u.nearMe };
+      this.set({ phase: "askNeed" });
+      await this.say(SAY.whatNeed);
+      return this.listen("need");
+    }
+    const place = u.areaId || u.placeText || u.nearMe ? u : this.pendingPlace;
+    this.pendingPlace = undefined;
     if (u.lowConfidence && !u.placeText && !u.areaId) {
       this.set({ phase: "askArea", areaButtons: u.areaGuesses.slice(0, 3) });
       await this.say(SAY.noisy);
       return this.listen("area");
     }
-    if (u.areaId || u.placeText || u.nearMe) return this.locateAndConfirm(u);
+    if (place && (place.areaId || place.placeText || place.nearMe)) return this.locateAndConfirm(place);
     if (this.state.draft.origin && !u.rejectedAreaId) return this.confirm();
     this.set({ phase: "askArea", areaButtons: [] });
     await this.say(SAY.whichArea);
@@ -485,7 +516,7 @@ export class Controller {
   private async confirm(): Promise<void> {
     const t = ++this.token;
     const d = this.state.draft;
-    const need = d.need ?? "ER";
+    const need = d.need!;
     this.set({ phase: "confirming", draft: { ...d, need }, wide: false, swarmId: undefined, source: undefined, calls: {}, order: [], summary: undefined, holdResult: undefined, holdTarget: undefined, route: undefined, question: undefined });
     await this.say(SAY.confirm(need, d.needDetail, d.origin!.label));
     if (t !== this.token) return;
@@ -505,9 +536,10 @@ export class Controller {
     clearInterval(this.countdownTimer);
     const d = this.state.draft;
     if (!d.origin) return;
+    if (!d.need) return;
     this.set({ phase: "swarming", countdown: 0, wide, summary: undefined, question: undefined, route: undefined, calls: {}, order: [] });
     this.socket.emit("swarm:start", {
-      need: d.need ?? "ER",
+      need: d.need,
       needDetail: d.needDetail,
       origin: d.origin,
       condition: d.condition,

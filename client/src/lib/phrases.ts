@@ -40,6 +40,13 @@ const N = (need: NeedKind, d?: string) => ({
 
 export const SAY = {
   hint: p("Tell me what you need and where.", "बताइए क्या चाहिए और कहाँ।", "ಏನು ಬೇಕು, ಎಲ್ಲಿ ಅಂತ ಹೇಳಿ.", "Bataiye kya chahiye aur kahan.", "Enu beku, elli antha heli."),
+  whatNeed: p(
+    "What do you need? An ICU or emergency bed, oxygen, blood, or a medicine?",
+    "आपको क्या चाहिए? ICU या इमरजेंसी बेड, ऑक्सीजन, खून या कोई दवा?",
+    "ನಿಮಗೆ ಏನು ಬೇಕು? ICU ಅಥವಾ ಎಮರ್ಜೆನ್ಸಿ ಬೆಡ್, ಆಕ್ಸಿಜನ್, ರಕ್ತ ಅಥವಾ ಔಷಧಿ?",
+    "Aapko kya chahiye? ICU ya emergency bed, oxygen, blood ya koi dawa?",
+    "Nimage enu beku? ICU athava emergency bed, oxygen, rakta athava aushadhi?",
+  ),
   whichArea: p("Which area are you in? Or say near me.", "आप किस इलाक़े में हैं? या बोलिए मेरे पास।", "ನೀವು ಯಾವ ಏರಿಯಾದಲ್ಲಿ ಇದ್ದೀರಿ? ಅಥವಾ ನನ್ನ ಹತ್ತಿರ ಅನ್ನಿ.", "Aap kis ilaake mein hain? Ya boliye mere paas.", "Neevu yaava area alli iddira? Athava nanna hattira anni."),
   noisy: p(
     "Sorry, it's noisy. Please say just the area name.",
@@ -119,11 +126,11 @@ export const SAY = {
     ),
   kept: (name: string, contact?: string) =>
     p(
-      `${name} is keeping it for you.${contact ? ` Ask for ${contact}.` : ""} Directions are on your screen.`,
-      `${name} आपके लिए रख रहा है।${contact ? ` ${contact} से मिलिए।` : ""} रास्ता स्क्रीन पर है।`,
-      `${name} ನಿಮಗಾಗಿ ಹಿಡಿದಿಟ್ಟಿದೆ.${contact ? ` ${contact} ಅವರನ್ನು ಕೇಳಿ.` : ""} ದಾರಿ ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿದೆ.`,
-      `${name} aapke liye rakh raha hai.${contact ? ` ${contact} se miliye.` : ""} Raasta screen par hai.`,
-      `${name} nimagaagi hididittide.${contact ? ` ${contact} avarannu keli.` : ""} Daari screen alli ide.`,
+      `Demo reservation completed with ${name}.${contact ? ` Ask for ${contact}.` : ""} This was a simulated call, so phone them before you go. Directions are on your screen.`,
+      `${name} के साथ डेमो रिज़र्वेशन पूरा हुआ।${contact ? ` ${contact} से मिलिए।` : ""} यह सिम्युलेटेड कॉल थी, जाने से पहले उन्हें फ़ोन करें। रास्ता स्क्रीन पर है।`,
+      `${name} ಜೊತೆ ಡೆಮೊ ಕಾಯ್ದಿರಿಸುವಿಕೆ ಪೂರ್ಣಗೊಂಡಿದೆ.${contact ? ` ${contact} ಅವರನ್ನು ಕೇಳಿ.` : ""} ಇದು ಸಿಮ್ಯುಲೇಟೆಡ್ ಕರೆ, ಹೋಗುವ ಮೊದಲು ಕರೆ ಮಾಡಿ. ದಾರಿ ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿದೆ.`,
+      `${name} ke saath demo reservation poora hua.${contact ? ` ${contact} se miliye.` : ""} Yeh simulated call thi, jaane se pehle unhe phone karein. Raasta screen par hai.`,
+      `${name} jothe demo reservation poorna aagide.${contact ? ` ${contact} avarannu keli.` : ""} Idu simulated call, hoguva modalu call maadi. Daari screen alli ide.`,
     ),
   gone: (next?: string) =>
     p(
