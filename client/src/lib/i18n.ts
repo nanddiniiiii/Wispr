@@ -6,6 +6,9 @@ type T = Record<Lang, string>;
 const t = (en: string, hi: string, kn: string): T => ({ en, hi, kn });
 
 export const UI = {
+  darkMode: t("Dark mode", "डार्क मोड", "ಡಾರ್ಕ್ ಮೋಡ್"),
+  darkModeSub: t("Easier on the eyes at night. Remembered on this device.", "रात में आँखों के लिए आसान। इस डिवाइस पर याद रहता है।", "ರಾತ್ರಿ ಕಣ್ಣಿಗೆ ಹಿತ. ಈ ಸಾಧನದಲ್ಲಿ ನೆನಪಿರುತ್ತದೆ."),
+  langLabel: t("Language", "भाषा", "ಭಾಷೆ"),
   whichMedicine: t("Which medicine?", "कौन-सी दवा?", "ಯಾವ ಔಷಧಿ?"),
   realBanner: t("Real places from OpenStreetMap, nearest by road. The calls are simulated.", "OpenStreetMap की असली जगहें, सड़क से सबसे नज़दीकी। कॉल सिम्युलेटेड हैं।", "OpenStreetMap ನ ನಿಜವಾದ ಸ್ಥಳಗಳು, ರಸ್ತೆಯಲ್ಲಿ ಹತ್ತಿರದವು. ಕರೆಗಳು ಸಿಮ್ಯುಲೇಟೆಡ್."),
   demoBanner: t("The free map service was busy, so these are built-in demo places with straight-line distances.", "फ़्री मैप सेवा व्यस्त थी, इसलिए ये बिल्ट-इन डेमो जगहें हैं (सीधी दूरी)।", "ಉಚಿತ ನಕ್ಷೆ ಸೇವೆ ಬ್ಯುಸಿ ಇತ್ತು, ಹಾಗಾಗಿ ಇವು ಅಂತರ್ನಿರ್ಮಿತ ಡೆಮೊ ಸ್ಥಳಗಳು (ನೇರ ದೂರ)."),

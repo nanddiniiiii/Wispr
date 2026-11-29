@@ -42,7 +42,15 @@ export function useTheme() {
       /* private mode: still switches for this visit */
     }
     setTheme(next);
+    // Keep every toggle on the page in step (header, settings, start screen).
+    window.dispatchEvent(new CustomEvent<Theme>("swarm-theme", { detail: next }));
   };
+
+  useEffect(() => {
+    const on = (e: Event) => setTheme((e as CustomEvent<Theme>).detail);
+    window.addEventListener("swarm-theme", on);
+    return () => window.removeEventListener("swarm-theme", on);
+  }, []);
 
   return { theme, toggle };
 }

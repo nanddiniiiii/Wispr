@@ -139,6 +139,7 @@ export function Caller() {
                   <button onClick={c.useMyLocation} className="btn btn-line w-full">
                     <LocateFixed aria-hidden className="h-4 w-4" /> {UI.useLocation[L]}
                   </button>
+                  <QuickSettings lang={L} onLang={c.setChipLang} />
                   <div className="border-y border-rule py-1">
                     <Toggle on={Boolean(s.draft.govtOnly)} onClick={c.toggleGovt} title={UI.govtToggle[L]} desc={UI.govtToggleSub[L]} />
                   </div>
@@ -531,7 +532,7 @@ function DirectionsPanel(p: {
               </p>
             )}
           </div>
-          <button onClick={onClose} aria-label={UI.close[lang]} className="btn btn-line !h-10 !min-h-10 !w-10 !px-0">
+          <button onClick={onClose} aria-label={UI.close[lang]} className="btn btn-line !hidden !h-10 !min-h-10 !w-10 !px-0 sm:!inline-flex">
             <X aria-hidden className="h-4 w-4" />
           </button>
         </div>
@@ -584,7 +585,7 @@ function SharePanel({ lang, url, onClose }: { lang: Lang; url: string; onClose: 
       <div role="dialog" aria-label={UI.shareLive[lang]} className="t-panel-slide w-full max-w-md rounded-2xl border border-ink bg-paper p-5 shadow-[0_24px_48px_-20px_rgba(31,43,77,0.55)]" data-open="true">
         <div className="flex items-start justify-between gap-3">
           <h2 className="text-lg font-semibold">{UI.shareLive[lang]}</h2>
-          <button onClick={onClose} aria-label={UI.close[lang]} className="btn btn-line !h-10 !min-h-10 !w-10 !px-0">
+          <button onClick={onClose} aria-label={UI.close[lang]} className="btn btn-line !hidden !h-10 !min-h-10 !w-10 !px-0 sm:!inline-flex">
             <X aria-hidden className="h-4 w-4" />
           </button>
         </div>
@@ -632,6 +633,29 @@ function DeskPairing({ lang, code, count }: { lang: Lang; code: string; count: n
           </p>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Start screen: language and dark mode, in plain sight. */
+function QuickSettings({ lang, onLang }: { lang: Lang; onLang: (l: Lang) => void }) {
+  const { theme, toggle } = useTheme();
+  const langs: [Lang, string][] = [
+    ["en", "English"],
+    ["hi", "हिन्दी"],
+    ["kn", "ಕನ್ನಡ"],
+  ];
+  return (
+    <div className="space-y-2 rounded-xl border border-rule p-3">
+      <p className="text-sm font-medium text-ink-3">{UI.langLabel[lang]}</p>
+      <div className="grid grid-cols-3 gap-2" role="group" aria-label={UI.langLabel[lang]}>
+        {langs.map(([l, name]) => (
+          <button key={l} onClick={() => onLang(l)} aria-pressed={lang === l} className={`btn btn-sm ${lang === l ? "btn-ink" : "btn-line"}`}>
+            {name}
+          </button>
+        ))}
+      </div>
+      <Toggle on={theme === "dark"} onClick={toggle} title={UI.darkMode[lang]} desc={UI.darkModeSub[lang]} />
     </div>
   );
 }
