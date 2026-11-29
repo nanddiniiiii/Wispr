@@ -8,9 +8,9 @@ import { Server } from "socket.io";
 import { AREAS, NEED_KINDS, areaById, type ClientToServer, type LocateResult, type NeedKind, type ServerToClient, type SwarmRequest } from "@swarm/shared";
 import { Swarm } from "./calls/swarm";
 import { makeClassifier } from "./classify";
-import { geminiEnabled, geminiModel } from "./llm/gemini";
+import { geminiEnabled, geminiModel, lastError as geminiLastError } from "./llm/gemini";
 import { understand } from "./nlu/understand";
-import { sarvamEnabled, synthesize, transcribe } from "./speech/sarvam";
+import { sarvamEnabled, sarvamLastError, synthesize, transcribe } from "./speech/sarvam";
 import { DeskRegistry } from "./desk";
 import { BLR_VIEWBOX, geocode, reverseGeocode, roadRoute } from "./geo/osm";
 import { planCalls } from "./geo/places";
@@ -55,7 +55,8 @@ app.post("/api/understand", async (req, res) => {
 
 /** Which optional AI layers are on (keys live only in the server's environment). */
 app.get("/api/config", async (_req, res) => {
-  res.json({ gemini: geminiEnabled(), sarvam: sarvamEnabled(), model: await geminiModel() });
+  const err = (e: { message: string; at: number }) => (e.at ? { error: e.message.slice(0, 300), minutesAgo: Math.round((Date.now() - e.at) / 60000) } : undefined);
+  res.json({ gemini: geminiEnabled(), sarvam: sarvamEnabled(), model: await geminiModel(), lastErrors: { gemini: err(geminiLastError), sarvam: err(sarvamLastError) } });
 });
 
 /** Speech-to-text (Sarvam, optional): Indian accents and mixed English / Hindi / Kannada. */

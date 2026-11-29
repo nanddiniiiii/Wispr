@@ -10,6 +10,8 @@ import type { Lang } from "@swarm/shared";
 const API = "https://api.sarvam.ai";
 const key = () => (process.env.SARVAM_API_KEY ?? "").trim();
 export const sarvamEnabled = () => key().length > 0;
+/** Last failure, for /api/config diagnostics (never includes the key). */
+export const sarvamLastError = { message: "", at: 0 };
 
 const STT_MODEL = process.env.SARVAM_STT_MODEL ?? "saaras:v3";
 const TTS_MODEL = process.env.SARVAM_TTS_MODEL ?? "bulbul:v3";
@@ -44,6 +46,7 @@ export async function transcribe(audio: Buffer, mime: string): Promise<SttResult
     const lang: Lang = code.startsWith("hi") ? "hi" : code.startsWith("kn") ? "kn" : "en";
     return { text: (d.transcript ?? "").trim(), lang, confidence: typeof d.language_probability === "number" ? d.language_probability : null };
   } catch (e) {
+    Object.assign(sarvamLastError, { message: `stt: ${(e as Error).message}`, at: Date.now() });
     console.warn("Sarvam speech-to-text failed:", (e as Error).message);
     return null;
   }
@@ -80,6 +83,7 @@ export async function synthesize(text: string, lang: Lang, role: keyof typeof VO
     ttsCache.set(cacheKey, buf);
     return buf;
   } catch (e) {
+    Object.assign(sarvamLastError, { message: `tts: ${(e as Error).message}`, at: Date.now() });
     console.warn("Sarvam text-to-speech failed:", (e as Error).message);
     return null;
   }
