@@ -7,6 +7,10 @@ let opening: Promise<MediaStream> | null = null;
 let ctx: AudioContext | null = null;
 let analyser: AnalyserNode | null = null;
 let buf: Float32Array | null = null;
+// WAV capture for Sarvam (it doesn't accept the WebM that browsers record natively).
+let proc: ScriptProcessorNode | null = null;
+let pcm: Float32Array[] = [];
+let capturing = false;
 
 export const micConstraints: MediaTrackConstraints = {
   noiseSuppression: true,
@@ -28,6 +32,14 @@ export async function getMic(): Promise<MediaStream> {
         analyser.fftSize = 1024;
         src.connect(analyser);
         buf = new Float32Array(analyser.fftSize);
+        // Raw samples for WAV. The processor must be connected to run; it writes nothing to the output.
+        proc = ctx.createScriptProcessor(4096, 1, 1);
+        proc.onaudioprocess = (e) => {
+          if (capturing) pcm.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+        };
+        src.connect(proc);
+        proc.connect(ctx.destination);
+        if (ctx.state === "suspended") void ctx.resume();
       } catch {
         analyser = null;
       }
@@ -49,8 +61,68 @@ export function micLevel(): number {
   return Math.sqrt(sum / buf.length);
 }
 
+/** Start keeping the mic's samples (call after getMic). */
+export function startCapture() {
+  pcm = [];
+  capturing = Boolean(proc);
+  return capturing;
+}
+
+/** Stop keeping samples and return them as a 16 kHz mono 16-bit WAV, or null if nothing was captured. */
+export function stopCapture(): Blob | null {
+  capturing = false;
+  const rate = ctx?.sampleRate ?? 48000;
+  const total = pcm.reduce((n, c) => n + c.length, 0);
+  if (!total) return null;
+  // Downsample to 16 kHz by averaging (speech needs no more, and the upload stays small).
+  const target = 16000;
+  const ratio = rate / target;
+  const outLen = Math.floor(total / ratio);
+  const flat = new Float32Array(total);
+  let o = 0;
+  for (const c of pcm) {
+    flat.set(c, o);
+    o += c.length;
+  }
+  pcm = [];
+  const out = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(total, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += flat[j];
+    const v = Math.max(-1, Math.min(1, sum / Math.max(1, end - start)));
+    out[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+  }
+  const header = new ArrayBuffer(44);
+  const d = new DataView(header);
+  const str = (off: number, s: string) => [...s].forEach((ch, i) => d.setUint8(off + i, ch.charCodeAt(0)));
+  str(0, "RIFF");
+  d.setUint32(4, 36 + out.byteLength, true);
+  str(8, "WAVE");
+  str(12, "fmt ");
+  d.setUint32(16, 16, true);
+  d.setUint16(20, 1, true); // PCM
+  d.setUint16(22, 1, true); // mono
+  d.setUint32(24, target, true);
+  d.setUint32(28, target * 2, true);
+  d.setUint16(32, 2, true);
+  d.setUint16(34, 16, true);
+  str(36, "data");
+  d.setUint32(40, out.byteLength, true);
+  return new Blob([header, out.buffer], { type: "audio/wav" });
+}
+
 /** Turn the microphone fully off (the browser's mic indicator goes away). */
 export function releaseMic() {
+  capturing = false;
+  pcm = [];
+  try {
+    proc?.disconnect();
+  } catch {
+    /* ignore */
+  }
+  proc = null;
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
   analyser = null;

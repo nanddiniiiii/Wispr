@@ -1,6 +1,6 @@
 import type { Lang } from "@swarm/shared";
 import { getConfig } from "../lib/config";
-import { getMic, micLevel, micTrack, releaseMic } from "./mic";
+import { getMic, micLevel, micTrack, releaseMic, startCapture, stopCapture } from "./mic";
 
 // Speech-to-text.
 //  - Sarvam AI (when the server has a key): the utterance is recorded from the cleaned-up mic stream
@@ -28,7 +28,7 @@ type SR = {
 const Ctor: (new () => SR) | undefined =
   typeof window !== "undefined" ? (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition : undefined;
 
-const canRecord = typeof window !== "undefined" && "MediaRecorder" in window;
+const canRecord = typeof window !== "undefined" && ("AudioContext" in window || "webkitAudioContext" in window);
 export const browserSttSupported = Boolean(Ctor);
 /** Can this browser take voice input at all (browser recogniser, or recording for Sarvam)? */
 export const sttSupported = Boolean(Ctor) || canRecord;
@@ -54,13 +54,6 @@ let abortCurrent: (() => void) | null = null;
 export function stopListening() {
   abortCurrent?.();
   abortCurrent = null;
-}
-
-function pickMime(): string | undefined {
-  for (const m of ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"]) {
-    if ((window as any).MediaRecorder?.isTypeSupported?.(m)) return m;
-  }
-  return undefined;
 }
 
 async function sarvamTranscribe(blob: Blob): Promise<{ text: string; lang: Lang; confidence: number | null } | null> {
@@ -105,8 +98,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     let srText = "";
     let srConf = 0;
     let srEnded = !SRC;
-    let recorder: MediaRecorder | null = null;
-    const chunks: Blob[] = [];
+    let recording = false;
     let rec: SR | null = null;
     let raf = 0;
     const started = Date.now();
@@ -130,11 +122,8 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
       if (settled) return;
       settled = true;
       cleanup();
-      try {
-        if (recorder && recorder.state !== "inactive") recorder.stop();
-      } catch {
-        /* ignore */
-      }
+      if (recording) stopCapture();
+      recording = false;
       // One utterance per listen: switch the mic off so it never stays open in the background.
       releaseMic();
       err ? reject(err) : resolve(v);
@@ -153,10 +142,11 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
         /* ignore */
       }
       const browserResult = (): ListenResult | null => (srText.trim() ? { text: srText.trim(), confidence: srConf > 0 ? srConf : 0.85, via: "browser" } : null);
-      if (!recorder || !heard) return done(browserResult());
-      recorder.onstop = async () => {
-        const blob = new Blob(chunks, { type: recorder!.mimeType || "audio/webm" });
-        const s = blob.size > 1500 ? await sarvamTranscribe(blob) : null;
+      if (!recording || !heard) return done(browserResult());
+      recording = false;
+      const blob = stopCapture();
+      void (async () => {
+        const s = blob && blob.size > 8000 ? await sarvamTranscribe(blob) : null;
         if (settled) return;
         if (s?.text) {
           // Sarvam gives no word confidence, and its language probability is low for mixed speech (not noise),
@@ -166,13 +156,7 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
           return done({ text: s.text, confidence, lang: s.lang, via: "sarvam" });
         }
         done(browserResult());
-      };
-      try {
-        if (recorder.state !== "inactive") recorder.stop();
-        else recorder.onstop?.(new Event("stop"));
-      } catch {
-        done(browserResult());
-      }
+      })();
     };
 
     const silenceTimer = setTimeout(() => {
@@ -182,16 +166,8 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
     // for a while after their last word, up to 25 seconds in all.
     const maxTimer = setTimeout(finish, 25_000);
 
-    if (useSarvam && stream) {
-      try {
-        const mime = pickMime();
-        recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-        recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-        recorder.start(250);
-      } catch {
-        recorder = null;
-      }
-    }
+    // Record WAV for Sarvam (it rejects the WebM that MediaRecorder produces).
+    if (useSarvam && stream) recording = startCapture();
 
     if (SRC) {
       rec = new SRC();
