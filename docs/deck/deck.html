@@ -34,6 +34,8 @@
   img.shot { width: 100%; border: 1px solid #d9dce5; border-radius: 8px; }
   .small { font-size: 11.5pt; color: #3f4a6b; }
   sup { font-size: 9pt; color: #e07c05; }
+  a { color: inherit; text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
+  .navy a { color: #ffffff; }
 </style>
 </head>
 <body>
@@ -43,7 +45,7 @@
   <h1 style="margin-top:0.9in">Swarm Caller</h1>
   <p style="font-size:22pt;line-height:1.35;max-width:10.6in">You say what you need and where. It phones the 12 nearest hospitals, pharmacies or blood banks at the same time and tells you who has it.</p>
   <p style="margin-top:18pt;font-size:15pt;line-height:1.4;max-width:10.6in">Built for the phone at both ends: the family speaks to it, and a real person can answer as the hospital from a second phone (slide 6).</p>
-  <p style="margin-top:22pt;font-size:13pt">Team NSR &nbsp;·&nbsp; Demo video: youtu.be/oXdKU8dvm48 &nbsp;·&nbsp; Live app: swarm-caller.onrender.com &nbsp;·&nbsp; Code: github.com/nanddiniiiii/Wispr</p>
+  <p style="margin-top:22pt;font-size:13pt">Team NSR &nbsp;·&nbsp; Demo video: <a href="https://youtu.be/oXdKU8dvm48">youtu.be/oXdKU8dvm48</a> &nbsp;·&nbsp; Live app: <a href="https://swarm-caller.onrender.com">swarm-caller.onrender.com</a> &nbsp;·&nbsp; Code: <a href="https://github.com/nanddiniiiii/Wispr">github.com/nanddiniiiii/Wispr</a></p>
   <p class="src">A working prototype. The places, phone numbers, distances and routes are real. The phone calls are simulated; slide 8 shows exactly which parts.</p>
 </section>
 
@@ -62,7 +64,7 @@
       <p class="small">The same search happens for blood of a specific group, oxygen cylinders, and medicines such as antivenom, rabies vaccine or an EpiPen.</p>
     </div>
   </div>
-  <p class="src">1. CDDEP / Princeton researchers, "State-wise estimates of current hospital beds, ICU beds and ventilators in India", medRxiv, 2020: https://www.medrxiv.org/content/10.1101/2020.06.16.20132787v1 · One Health Trust (formerly CDDEP) brief: https://onehealthtrust.org/news-media/blog/covid-19-in-india-state-wise-estimates-of-current-hospital-beds-icu-beds-and-ventilators/<br/>2. "Challenges in the delivery of critical care in India during the COVID-19 pandemic", Journal of the Intensive Care Society, 2020: https://doi.org/10.1177/1751143720952590</p>
+  <p class="src">1. CDDEP / Princeton researchers, "State-wise estimates of current hospital beds, ICU beds and ventilators in India", medRxiv, 2020: <a href="https://www.medrxiv.org/content/10.1101/2020.06.16.20132787v1">https://www.medrxiv.org/content/10.1101/2020.06.16.20132787v1</a> · One Health Trust (formerly CDDEP) brief: <a href="https://onehealthtrust.org/news-media/blog/covid-19-in-india-state-wise-estimates-of-current-hospital-beds-icu-beds-and-ventilators/">https://onehealthtrust.org/news-media/blog/covid-19-in-india-state-wise-estimates-of-current-hospital-beds-icu-beds-and-ventilators/</a><br/>2. "Challenges in the delivery of critical care in India during the COVID-19 pandemic", Journal of the Intensive Care Society, 2020: <a href="https://doi.org/10.1177/1751143720952590">https://doi.org/10.1177/1751143720952590</a></p>
 </section>
 
 <!-- 3 Today -->
@@ -257,7 +259,7 @@
       </ul>
     </div>
   </div>
-  <p class="src">3. BBMP delimitation note, 2019 (census 2011: 84,43,675): https://data.opencity.in/dataset/23239fff-4694-44bf-bc16-0c6d0d580d76/resource/a354f3f2-7d9d-43d6-9895-e9db826ed53a/download/bbmp-delimitation-note-2019.pdf<br/>4. Ministry of Health and Family Welfare, update on PM-JAY: https://mohfw.gov.in/press-info/7556</p>
+  <p class="src">3. BBMP delimitation note, 2019 (census 2011: 84,43,675): <a href="https://data.opencity.in/dataset/23239fff-4694-44bf-bc16-0c6d0d580d76/resource/a354f3f2-7d9d-43d6-9895-e9db826ed53a/download/bbmp-delimitation-note-2019.pdf">https://data.opencity.in/dataset/23239fff-4694-44bf-bc16-0c6d0d580d76/resource/a354f3f2-7d9d-43d6-9895-e9db826ed53a/download/bbmp-delimitation-note-2019.pdf</a><br/>4. Ministry of Health and Family Welfare, update on PM-JAY: <a href="https://mohfw.gov.in/press-info/7556">https://mohfw.gov.in/press-info/7556</a></p>
 </section>
 
 <!-- 11 Dependencies -->
@@ -273,7 +275,7 @@
     <tr><td>Render<sup>9</sup></td><td>Hosting the live app</td><td>Free tier sleeps after 15 minutes without traffic; waking takes about a minute.</td><td>A paid instance stays awake; the Docker image runs anywhere.</td></tr>
     <tr><td>Telephony (Exotel / Twilio)</td><td>Real calls, next phase</td><td>Per-minute pricing; not used yet.</td><td>Real calls only to hospitals that opt in; the call code already separates the "front desk" so it can be swapped.</td></tr>
   </table>
-  <p class="src">5. https://ai.google.dev/gemini-api/docs/rate-limits · https://ai.google.dev/gemini-api/terms &nbsp; 6. https://docs.sarvam.ai/api-reference-docs/getting-started/pricing &nbsp; 7. https://operations.osmfoundation.org/policies/nominatim/ &nbsp; 8. https://github.com/Project-OSRM/osrm-backend/wiki/API%20Usage%20Policy &nbsp; 9. https://render.com/docs/free</p>
+  <p class="src">5. <a href="https://ai.google.dev/gemini-api/docs/rate-limits">https://ai.google.dev/gemini-api/docs/rate-limits</a> · <a href="https://ai.google.dev/gemini-api/terms">https://ai.google.dev/gemini-api/terms</a> &nbsp; 6. <a href="https://docs.sarvam.ai/api-reference-docs/getting-started/pricing">https://docs.sarvam.ai/api-reference-docs/getting-started/pricing</a> &nbsp; 7. <a href="https://operations.osmfoundation.org/policies/nominatim/">https://operations.osmfoundation.org/policies/nominatim/</a> &nbsp; 8. <a href="https://github.com/Project-OSRM/osrm-backend/wiki/API%20Usage%20Policy">https://github.com/Project-OSRM/osrm-backend/wiki/API%20Usage%20Policy</a> &nbsp; 9. <a href="https://render.com/docs/free">https://render.com/docs/free</a></p>
 </section>
 
 <!-- 12 Cost -->
@@ -347,7 +349,7 @@
       </ul>
     </div>
   </div>
-  <p style="margin-top:26pt;font-size:13pt">Demo video: https://youtu.be/oXdKU8dvm48 &nbsp;·&nbsp; Live app: https://swarm-caller.onrender.com &nbsp;·&nbsp; Code, tests and evaluation: https://github.com/nanddiniiiii/Wispr</p>
+  <p style="margin-top:26pt;font-size:13pt">Demo video: <a href="https://youtu.be/oXdKU8dvm48">https://youtu.be/oXdKU8dvm48</a> &nbsp;·&nbsp; Live app: <a href="https://swarm-caller.onrender.com">https://swarm-caller.onrender.com</a> &nbsp;·&nbsp; Code, tests and evaluation: <a href="https://github.com/nanddiniiiii/Wispr">https://github.com/nanddiniiiii/Wispr</a></p>
   <p class="src">Team NSR. Interface design: Rishabh. Map data © OpenStreetMap contributors (ODbL).</p>
 </section>
 
