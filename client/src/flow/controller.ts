@@ -391,7 +391,7 @@ export class Controller {
     this.pendingPlace = undefined;
     if (place && (place.areaId || place.placeText || place.nearMe)) return void this.locateAndConfirm(place);
     if (this.state.draft.origin) return void this.confirm();
-    this.set({ phase: "askArea", areaButtons: [] });
+    this.set({ phase: "askArea", areaButtons: AREAS.map((a) => ({ id: a.id, name: a.name })), areaButtonsKind: "all" });
     void this.say(SAY.whichArea).then(() => this.listen("area"));
   };
 
@@ -636,7 +636,7 @@ export class Controller {
     }
     if (place && (place.areaId || place.placeText || place.nearMe)) return this.locateAndConfirm(place);
     if (this.state.draft.origin && !u.rejectedAreaId) return this.confirm();
-    this.set({ phase: "askArea", areaButtons: [] });
+    this.set({ phase: "askArea", areaButtons: AREAS.map((a) => ({ id: a.id, name: a.name })), areaButtonsKind: "all" });
     await this.say(SAY.whichArea);
     return this.listen("area");
   }
@@ -650,7 +650,7 @@ export class Controller {
       void this.say(SAY.locating);
       const pos = await getPosition();
       if (!pos) {
-        this.set({ locating: false, phase: "askArea", areaButtons: [] });
+        this.set({ locating: false, phase: "askArea", areaButtons: AREAS.map((a) => ({ id: a.id, name: a.name })), areaButtonsKind: "all" });
         await this.say(SAY.locationOff);
         return this.listen("area");
       }
