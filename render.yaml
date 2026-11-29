@@ -1,5 +1,6 @@
 # One-click deploy on Render (render.com → New → Blueprint → pick this repo).
-# One web service serves the app, the API and the live call events. No API keys needed.
+# One web service serves the app, the API and the live call events. No API keys needed;
+# set GEMINI_API_KEY / SARVAM_API_KEY in the Render dashboard to turn on the optional AI layers.
 services:
   - type: web
     name: swarm-caller
@@ -13,3 +14,7 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false

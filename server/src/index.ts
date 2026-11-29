@@ -7,7 +7,10 @@ import express from "express";
 import { Server } from "socket.io";
 import { AREAS, NEED_KINDS, areaById, type ClientToServer, type LocateResult, type NeedKind, type ServerToClient, type SwarmRequest } from "@swarm/shared";
 import { Swarm } from "./calls/swarm";
-import { rulesClassifier } from "./classify";
+import { makeClassifier } from "./classify";
+import { geminiEnabled, geminiModel } from "./llm/gemini";
+import { understand } from "./nlu/understand";
+import { sarvamEnabled, synthesize, transcribe } from "./speech/sarvam";
 import { DeskRegistry } from "./desk";
 import { BLR_VIEWBOX, geocode, reverseGeocode, roadRoute } from "./geo/osm";
 import { planCalls } from "./geo/places";
@@ -38,11 +41,45 @@ const inBangalore = (lat: number, lng: number) => {
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
 
 /** Understand one user utterance: need, place, corrections, commands, emergencies. */
-app.post("/api/understand", (req, res) => {
+app.post("/api/understand", async (req, res) => {
   const text = String(req.body?.text ?? "").slice(0, 500);
   const confidence = Number(req.body?.confidence ?? 0.9);
   const expect = ["area", "medicine", "need"].includes(req.body?.expect) ? req.body.expect : undefined;
-  res.json(understandRules(text, Number.isFinite(confidence) ? confidence : 0.9, expect));
+  const conf = Number.isFinite(confidence) ? confidence : 0.9;
+  try {
+    res.json(await understand(text, conf, expect));
+  } catch {
+    res.json(understandRules(text, conf, expect));
+  }
+});
+
+/** Which optional AI layers are on (keys live only in the server's environment). */
+app.get("/api/config", async (_req, res) => {
+  res.json({ gemini: geminiEnabled(), sarvam: sarvamEnabled(), model: await geminiModel() });
+});
+
+/** Speech-to-text (Sarvam, optional): Indian accents and mixed English / Hindi / Kannada. */
+app.post("/api/stt", express.raw({ type: () => true, limit: "4mb" }), async (req, res) => {
+  if (!sarvamEnabled()) return res.status(503).json({ error: "no-sarvam" });
+  const body = req.body as Buffer;
+  if (!Buffer.isBuffer(body) || body.length < 500) return res.status(400).json({ error: "no-audio" });
+  const r = await transcribe(body, String(req.headers["content-type"] ?? "audio/webm"));
+  if (!r) return res.status(502).json({ error: "stt-failed" });
+  res.json(r);
+});
+
+/** Text-to-speech (Sarvam, optional): Indian English, Hindi and Kannada voices. */
+app.post("/api/tts", async (req, res) => {
+  if (!sarvamEnabled()) return res.status(503).end();
+  const text = String(req.body?.text ?? "").slice(0, 600);
+  const lang = ["en", "hi", "kn"].includes(req.body?.lang) ? req.body.lang : "en";
+  const role = ["app", "agent", "desk"].includes(req.body?.role) ? req.body.role : "app";
+  const pace = Number(req.body?.pace ?? 1);
+  const wav = await synthesize(text, lang, role, Number.isFinite(pace) ? pace : 1);
+  if (!wav) return res.status(502).end();
+  res.setHeader("content-type", "audio/wav");
+  res.setHeader("cache-control", "private, max-age=3600");
+  res.end(wav);
 });
 
 /**
@@ -147,7 +184,7 @@ io.on("connection", (socket) => {
       const swarm = new Swarm(
         req,
         planned,
-        rulesClassifier,
+        makeClassifier(),
         // The guided demo runs a little faster so it fits in about a minute.
         { speed: req.demo ? 0.65 : 1, retryWaitMs: req.demo ? 4_000 : testMode ? 8_000 : 30_000 },
         {
@@ -165,10 +202,14 @@ io.on("connection", (socket) => {
         true,
       );
       swarm.source = source;
+      if (geminiEnabled()) {
+        swarm.engine = { receptionist: "generator", classifier: "gemini+rules", model: await geminiModel() };
+        swarm.scriptWithGemini();
+      }
       activeSwarm = swarm;
       swarms.set(swarm.id, swarm);
       void socket.join(`watch:${swarm.id}`);
-      socket.emit("swarm:started", { swarmId: swarm.id, request: req, calls: swarm.calls, source });
+      socket.emit("swarm:started", { swarmId: swarm.id, request: req, calls: swarm.calls, source, engine: swarm.engine });
       await swarm.run();
       // keep it around for "reserve it" / "call again", then forget it
       setTimeout(() => swarms.delete(swarm.id), 30 * 60_000);
@@ -214,7 +255,7 @@ io.on("connection", (socket) => {
       const swarm = typeof swarmId === "string" ? swarms.get(swarmId) : undefined;
       if (!swarm) return socket.emit("watch:snapshot", null);
       void socket.join(`watch:${swarm.id}`);
-      socket.emit("watch:snapshot", { swarmId: swarm.id, request: swarm.request, calls: swarm.calls, source: swarm.source, summary: swarm.summary, startedAt: swarm.startedAt });
+      socket.emit("watch:snapshot", { swarmId: swarm.id, request: swarm.request, calls: swarm.calls, source: swarm.source, engine: swarm.engine, summary: swarm.summary, startedAt: swarm.startedAt });
     }),
   );
 
@@ -261,5 +302,6 @@ if (existsSync(clientDist)) {
 
 http.listen(PORT, () => {
   console.log(`Swarm Caller server on http://localhost:${PORT}`);
-  console.log("Keyless mode: rules + call simulator (no API keys needed)");
+  console.log(geminiEnabled() ? "Gemini: on (desk lines, reply reading with rules veto, understanding)" : "Gemini: off (rules + phrase-bank simulator, no keys needed)");
+  console.log(sarvamEnabled() ? "Sarvam speech: on" : "Sarvam speech: off (browser speech)");
 });

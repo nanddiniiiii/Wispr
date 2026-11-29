@@ -10,7 +10,9 @@ import {
   type Origin,
   type RankedOption,
   type RouteStep,
+  type ServerConfig,
   type ServerToClient,
+  type SwarmEngine,
   type SwarmSummary,
   type TranscriptLine,
 } from "@swarm/shared";
@@ -22,6 +24,7 @@ import { SAY, join, shown, summaryPhrase, type Phrase } from "../lib/phrases";
 import { stepPhrase } from "../lib/directions";
 import type { HandoverInfo } from "../components/Handover";
 import { haversineKm } from "@swarm/shared";
+import { getConfig } from "../lib/config";
 
 export type Phase = "idle" | "listening" | "askNeed" | "askMedicine" | "askArea" | "confirming" | "swarming" | "summary" | "holding" | "done";
 type Ctx = "request" | "need" | "medicine" | "area" | "confirm" | "command" | "yesno" | "swarm";
@@ -109,10 +112,28 @@ export interface UIState {
   sounds: boolean;
   /** Guided demo: scripted request, no microphone needed, auto "call the first one". */
   demo: boolean;
+  /** Tap buttons for the area step; "guess" = top-3 guesses after a noisy answer. */
+  areaButtonsKind: "all" | "guess";
+  /** Silence twice: point at the tap buttons. */
+  tapHint: boolean;
+  /** The live-share panel is open. */
+  shareOpen: boolean;
+  /** Which optional AI layers the server has (Gemini, Sarvam). */
+  config: ServerConfig;
+  /** How the last utterance was transcribed. */
+  heardVia?: "sarvam" | "browser" | "typed";
+  /** Who played and who read the calls in this search. */
+  engine?: SwarmEngine;
+  /** When the final answer was ready. */
+  preparedAt?: number;
 }
 
 const initial = (): UIState => ({
   phase: "idle",
+  areaButtonsKind: "all",
+  tapHint: false,
+  shareOpen: false,
+  config: { sarvam: false, gemini: false },
   micOn: false,
   speaking: false,
   locating: false,
@@ -184,16 +205,17 @@ export class Controller {
 
   constructor() {
     this.socket = io({ transports: ["websocket", "polling"] });
+    void getConfig().then((config) => this.set({ config }));
     this.socket.on("connect", () => {
       this.set({ connected: true });
       this.socket.emit("caller:hello", { deskCode: this.state.deskCode });
     });
     this.socket.on("disconnect", () => this.set({ connected: false }));
     this.socket.on("desks:online", ({ count }) => this.set({ desksOnline: count }));
-    this.socket.on("swarm:started", ({ swarmId, calls, source }) => {
+    this.socket.on("swarm:started", ({ swarmId, calls, source, engine }) => {
       const map: Record<string, CallState> = {};
       for (const c of calls) map[c.placeId] = c;
-      this.set({ swarmId, source, calls: map, order: calls.map((c) => c.placeId) });
+      this.set({ swarmId, source, engine, calls: map, order: calls.map((c) => c.placeId) });
       playDialBurst();
     });
     this.socket.on("swarm:failed", () => {
@@ -214,6 +236,7 @@ export class Controller {
     });
     this.socket.on("swarm:done", (summary) => {
       if (summary.swarmId !== this.state.swarmId) return;
+      this.set({ preparedAt: Date.now(), ...(summary.engine ? { engine: { ...summary.engine, model: summary.engine.model ?? this.state.engine?.model } } : {}) });
       void this.onSwarmDone(summary);
     });
     this.socket.on("hold:result", (r) => {
@@ -271,7 +294,7 @@ export class Controller {
       this.set({ micOn: false });
       if (!r) return this.onSilence(ctx);
       this.silenceCount = 0;
-      this.set({ userSaid: r.text, interim: "" });
+      this.set({ userSaid: r.text, interim: "", heardVia: r.via, tapHint: false });
       await this.handle(r.text, r.confidence, ctx);
     } catch (e) {
       this.set({ micOn: false });
@@ -314,7 +337,7 @@ export class Controller {
     if (!text.trim()) return;
     stopListening();
     cancelSpeech();
-    this.set({ userSaid: text, micOn: false });
+    this.set({ userSaid: text, micOn: false, heardVia: "typed", tapHint: false });
     if (this.state.phase === "idle" || this.state.phase === "done") this.set({ phase: "listening" });
     void this.handle(text, 1, this.ctxForPhase());
   };
@@ -336,7 +359,7 @@ export class Controller {
     }
     await said;
     if (t !== this.token) return;
-    this.set({ micOn: false, interim: "", userSaid: DEMO_REQUEST });
+    this.set({ micOn: false, interim: "", userSaid: DEMO_REQUEST, heardVia: "typed" });
     await this.handle(DEMO_REQUEST, 0.93, "request");
   };
 
@@ -415,7 +438,26 @@ export class Controller {
     } catch {
       /* cancelled: fall through to the panel */
     }
-    this.set({ panel: "share" });
+    this.set({ panel: "share", shareOpen: true });
+  };
+  closeShare = () => this.set({ shareOpen: false, panel: this.state.panel === "share" ? undefined : this.state.panel });
+
+  /** Call a specific option (a row's Call button). */
+  callOption = (o: RankedOption) => this.callAgain(o);
+
+  stopTap = () => {
+    stopListening();
+    cancelSpeech();
+    void this.stopSwarm(this.state.phase === "swarming" ? "swarm" : "confirm");
+  };
+
+  changeArea = () => {
+    stopListening();
+    cancelSpeech();
+    clearInterval(this.countdownTimer);
+    this.token++;
+    this.set({ phase: "askArea", countdown: 0, areaButtons: AREAS.map((a) => ({ id: a.id, name: a.name })), areaButtonsKind: "all" });
+    void this.say(SAY.whatChange).then(() => this.listen("area"));
   };
   toggleInterrupt = () => this.set({ interruptByVoice: !this.state.interruptByVoice });
   closePanel = () => {
@@ -494,6 +536,7 @@ export class Controller {
     }
     this.silenceCount = 0;
     if (ctx === "area" && !this.state.areaButtons.length) this.set({ areaButtons: AREAS.map((a) => ({ id: a.id, name: a.name })) });
+    this.set({ tapHint: true });
     await this.say(SAY.tapInstead);
   }
 
@@ -587,7 +630,7 @@ export class Controller {
     const place = u.areaId || u.placeText || u.nearMe ? u : this.pendingPlace;
     this.pendingPlace = undefined;
     if (u.lowConfidence && !u.placeText && !u.areaId) {
-      this.set({ phase: "askArea", areaButtons: u.areaGuesses.slice(0, 3) });
+      this.set({ phase: "askArea", areaButtons: u.areaGuesses.slice(0, 3), areaButtonsKind: "guess" });
       await this.say(SAY.noisy);
       return this.listen("area");
     }
@@ -656,7 +699,7 @@ export class Controller {
     const d = this.state.draft;
     if (!d.origin) return;
     if (!d.need) return;
-    this.set({ phase: "swarming", countdown: 0, wide, summary: undefined, question: undefined, route: undefined, calls: {}, order: [] });
+    this.set({ phase: "swarming", countdown: 0, wide, summary: undefined, question: undefined, route: undefined, calls: {}, order: [], engine: undefined, preparedAt: undefined });
     this.socket.emit("swarm:start", {
       need: d.need,
       needDetail: d.needDetail,
@@ -891,7 +934,7 @@ export class Controller {
         return this.startGuide(target);
       }
       case "SHARE":
-        this.set({ panel: "share" });
+        this.set({ panel: "share", shareOpen: true });
         await this.say(SAY.sharing);
         return;
       case "CARD":

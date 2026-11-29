@@ -41,6 +41,10 @@ export interface Place {
   contacts: string[];
   /** true = a real place from OpenStreetMap; false = built-in demo place. */
   real: boolean;
+  /** Government / ESI / public place: free care, Ayushman Bharat accepted. */
+  freeCare?: boolean;
+  /** Short display name. */
+  short?: string;
 }
 
 /** Where the search is centred. */
@@ -113,6 +117,10 @@ export interface CallState {
   human?: boolean;
   /** What another search (or the place's own desk) heard recently, from the shared availability memory. */
   recent?: { status: "AVAILABLE" | "MAYBE" | "FULL"; minutesAgo: number; source: "call" | "desk"; skipped: boolean };
+  /** The front desk's own words that settled the status (shown as proof on the chart). */
+  proof?: string;
+  startedAt?: number;
+  endedAt?: number;
 }
 
 export interface RankedOption {
@@ -124,6 +132,7 @@ export interface RankedOption {
   contact?: string;
   note?: string;
   timeHint?: string;
+  proof?: string;
 }
 
 export interface SwarmSummary {
@@ -131,6 +140,24 @@ export interface SwarmSummary {
   options: RankedOption[];
   replied: number;
   total: number;
+  /** Who played the simulated desks: Gemini-written lines, or the offline phrase bank. */
+  engine?: SwarmEngine;
+}
+
+/** The optional AI layers in use (all off without API keys). */
+export interface SwarmEngine {
+  /** "gemini": Gemini wrote every simulated desk's lines. "generator": the offline phrase bank. */
+  receptionist: "gemini" | "generator";
+  /** How replies were understood. */
+  classifier: "gemini+rules" | "rules";
+  model?: string;
+}
+
+/** What the server can do (GET /api/config). */
+export interface ServerConfig {
+  gemini: boolean;
+  sarvam: boolean;
+  model?: string;
 }
 
 /** One manoeuvre of a road route, for spoken turn-by-turn directions. */
@@ -158,7 +185,7 @@ export interface LocateResult {
 // ---- Socket events ----
 
 export interface ServerToClient {
-  "swarm:started": (p: { swarmId: string; request: SwarmRequest; calls: CallState[]; source: "osm" | "demo" }) => void;
+  "swarm:started": (p: { swarmId: string; request: SwarmRequest; calls: CallState[]; source: "osm" | "demo"; engine?: SwarmEngine }) => void;
   "swarm:failed": (p: { reason: string }) => void;
   "call:update": (p: { swarmId: string; call: CallState }) => void;
   "swarm:firstBed": (p: { swarmId: string; placeId: string }) => void;
@@ -174,7 +201,7 @@ export interface ServerToClient {
   "recheck:result": (p: { swarmId: string; placeId: string; call: CallState | null }) => void;
   /** Family live-share: everything a viewer needs to catch up on a search in progress (null = ended / unknown). */
   "watch:snapshot": (
-    p: { swarmId: string; request: SwarmRequest; calls: CallState[]; source: "osm" | "demo"; summary?: SwarmSummary; startedAt: number } | null,
+    p: { swarmId: string; request: SwarmRequest; calls: CallState[]; source: "osm" | "demo"; engine?: SwarmEngine; summary?: SwarmSummary; startedAt: number } | null,
   ) => void;
 }
 

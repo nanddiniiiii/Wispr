@@ -2,6 +2,7 @@ import { isBedNeed, type Place, type SwarmRequest } from "@swarm/shared";
 import { chance, intBetween, pick, between, type Rng } from "../lib/rng";
 import * as P from "./phrases";
 import type { Style } from "./phrases";
+import type { Script, ScriptPlan, Slot } from "./llmScript";
 
 /** What the place really has on this call. The agent never sees this. */
 export type TruthKind = "AVAILABLE" | "MAYBE" | "FULL" | "DIFFERENT_BED" | "BUSY" | "NO_ANSWER";
@@ -91,6 +92,9 @@ export class SimReceptionist implements Receptionist {
   private events: ("HOLD" | "TRANSFER" | "QUESTION" | "AFTER_TRANSFER")[] = [];
   private question: "age" | "insurance" | "what";
   private style: Style;
+  /** Lines Gemini wrote for this desk (when on), and the outcome they were written for. */
+  private script?: Promise<Script | undefined>;
+  private scriptedKind?: TruthKind;
 
   constructor(
     private rng: Rng,
@@ -106,6 +110,36 @@ export class SimReceptionist implements Receptionist {
     // shuffle event order
     this.events.sort(() => rng() - 0.5);
     this.question = pick(rng, ["age", "insurance", "what"] as const);
+  }
+
+  /** What the script writer needs to know (the hidden outcome stays on the server). */
+  plan(): ScriptPlan {
+    const mood = this.hospital.persona === "chatty" ? "chatty and warm" : this.hospital.persona === "brisk" ? "brisk and busy" : "patient and polite";
+    return { place: this.hospital, kind: this.truth.kind, hours: this.truth.hours, contact: this.truth.contact, stillThereLater: this.truth.stillThereLater, style: this.style, mood, events: [...this.events], question: this.question };
+  }
+
+  useScript(script: Promise<Script | undefined>) {
+    this.script = script;
+    this.scriptedKind = this.truth.kind;
+  }
+
+  /** A Gemini-written line for this slot, if there is one and the outcome hasn't changed since. */
+  private async scripted(slot: Slot): Promise<string | undefined> {
+    if (!this.script || this.truth.kind !== this.scriptedKind) return undefined;
+    return (await this.script)?.[slot];
+  }
+
+  private async line(slot: Slot, make: () => Reply, opts: { garble?: boolean } = {}): Promise<Reply> {
+    const text = await this.scripted(slot);
+    if (!text) return make();
+    const mixed = this.style !== "en";
+    let confidence = mixed ? between(this.rng, 0.66, 0.9) : between(this.rng, 0.75, 0.97);
+    let out = text;
+    if (opts.garble !== false && chance(this.rng, this.garbleRate)) {
+      out = garble(this.rng, text);
+      confidence = between(this.rng, 0.28, 0.55);
+    }
+    return { text: out, confidence: Math.round(confidence * 100) / 100 };
   }
 
   async connect(attempt: number) {
@@ -174,24 +208,24 @@ export class SimReceptionist implements Receptionist {
       case "AFTER_HOLD":
       case "ANSWERED_QUESTION": {
         const next = this.events.shift();
-        if (next === "HOLD") return this.say(P.HOLD, { garble: false });
+        if (next === "HOLD") return this.line("hold", () => this.say(P.HOLD, { garble: false }), { garble: false });
         if (next === "TRANSFER") {
           // The new person at the right desk greets, and the agent asks again.
           this.events.unshift("AFTER_TRANSFER");
-          return this.say(P.TRANSFER, { garble: false });
+          return this.line("transfer", () => this.say(P.TRANSFER, { garble: false }), { garble: false });
         }
-        if (next === "AFTER_TRANSFER") return this.say(P.AFTER_TRANSFER, { garble: false });
-        if (next === "QUESTION") return this.say(P.QUESTIONS[this.question], { garble: false });
-        return this.mainAnswer(act.type === "ASK_AVAILABILITY");
+        if (next === "AFTER_TRANSFER") return this.line("afterTransfer", () => this.say(P.AFTER_TRANSFER, { garble: false }), { garble: false });
+        if (next === "QUESTION") return this.line("question", () => this.say(P.QUESTIONS[this.question], { garble: false }), { garble: false });
+        return this.line("main", () => this.mainAnswer(act.type === "ASK_AVAILABILITY"));
       }
       case "ASK_CONTACT":
-        return this.truth.contact ? this.say(P.CONTACT, { garble: true }) : this.say(P.NO_CONTACT);
+        return this.line("contact", () => (this.truth.contact ? this.say(P.CONTACT, { garble: true }) : this.say(P.NO_CONTACT)));
       case "ASK_YESNO": {
         const k = this.truth.kind === "BUSY" || this.truth.kind === "NO_ANSWER" ? "FULL" : this.truth.kind;
         // Simple answers are rarely garbled twice in a row.
         const saved = this.garbleRate;
         this.garbleRate = saved / 3;
-        const r = this.say(P.YESNO[k]);
+        const r = await this.line("yesno", () => this.say(P.YESNO[k]));
         this.garbleRate = saved;
         return r;
       }
@@ -202,7 +236,7 @@ export class SimReceptionist implements Receptionist {
         return this.say(P.YESNO[k], { garble: false });
       }
       case "HOLD_BED":
-        return this.say(this.truth.stillThereLater ? P.HOLD_KEEP : P.HOLD_GONE, { garble: false });
+        return this.line("holdBed", () => this.say(this.truth.stillThereLater ? P.HOLD_KEEP : P.HOLD_GONE, { garble: false }), { garble: false });
     }
   }
 }

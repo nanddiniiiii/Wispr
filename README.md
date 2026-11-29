@@ -44,6 +44,17 @@ Swarm Caller is voice-first on both sides:
 
 If the free map services are busy, the app falls back to built-in demo places so the demo never breaks, and the screen says so.
 
+### Optional AI layers (off without keys)
+
+Everything above works with **no API keys**. Two optional layers switch on when the server has a key:
+
+| Key | What it adds | Safety |
+|---|---|---|
+| `GEMINI_API_KEY` | **Gemini plays the front desks**: one request per search writes every desk's lines for its hidden outcome, in English, Hinglish or Kannada-English, so no two searches sound alike. A **separate** request reads the replies back (batched), without ever seeing the outcome. It also helps understand requests the rules can't settle. | The rules keep a **veto**: Gemini's "available" is dropped if the line was garbled or contains any "no". Slow, failed or rate-limited Gemini falls back to the rules and phrase bank. |
+| `SARVAM_API_KEY` | **Sarvam AI speech**: recognition tuned for Indian accents and mixed English / Hindi / Kannada (language auto-detected), and natural Indian voices for the app, the agent and the desk. | The browser's own speech is the fallback. |
+
+Settings (top right) shows which layers are on. With Docker, put the keys in a `.env` file; on Render, add them under *Environment*.
+
 ---
 
 ## Try it in 60 seconds
@@ -61,7 +72,7 @@ If the free map services are busy, the app falls back to built-in demo places so
 docker compose up --build
 ```
 
-Open http://localhost:3001 in Chrome or Edge. No API keys, no `.env`.
+Open http://localhost:3001 in Chrome or Edge. No API keys, no `.env` (optional keys: see above).
 
 ## Run it locally without Docker
 
@@ -78,7 +89,7 @@ Open http://localhost:5173. No `.env` is needed.
 |---|---|
 | `npm run dev` | Server (port 3001) + web app (port 5173) with hot reload |
 | `npm run eval` | 1,000+ simulated calls across all 7 needs, scored against the hidden truth (offline) |
-| `npm test` | Classifier tests on phrasings the simulator never produces, plus request understanding in English, Hindi and Kannada script |
+| `npm test` | Classifier tests on phrasings the simulator never produces, request understanding in English, Hindi and Kannada script, and the Gemini veto |
 | `npm run demo:cli -- "O negative blood near BTM Layout"` | A full real-place search in the terminal |
 | `npm run build && npm start` | Production: one server serves the app and the API on port 3001 |
 
@@ -119,7 +130,8 @@ That number is optimistic, because the simulator's phrase bank and the classifie
 
 ```
 client/   React + Vite + Tailwind + Leaflet (OpenStreetMap tiles), installable PWA
-  voice/    speech-to-text (Web Speech API), text-to-speech, barge-in, UI sounds
+  components/ the "reservation chart": a departure-board table of every call, map, desk, live-share
+  voice/    speech-to-text (browser, or Sarvam), text-to-speech (device voices, or Sarvam), barge-in
   flow/     conversation state machine: listen → understand → locate → confirm → swarm → summary → reserve
   lib/      interface text (EN/HI/KN), spoken phrases, theme, install prompt
 server/   Node + Express + Socket.io
@@ -129,7 +141,10 @@ server/   Node + Express + Socket.io
             caching and polite rate limiting, demo fallback
   calls/    one state machine per call (dial, retry, hold, transfer, questions, re-ask), parallel swarm, ranking
   sim/      simulated front desks: random outcome + phrasing per call, mixed languages, garbled lines
-  classify/ reply classifier (reads only the words and the speech confidence, never the hidden truth)
+  classify/ reply classifier (reads only the words and the speech confidence, never the hidden truth);
+            optional Gemini reader, batched, with the rules' veto
+  llm/      Gemini client (model auto-pick, JSON output, cool-down on rate limits)
+  speech/   Sarvam speech-to-text and text-to-speech (optional)
   desk.ts   human desk mode: a real person's spoken reply goes through the same classifier
 shared/   types, needs in three languages, demo places, distance maths
 docs/     the 48-hour build plan
@@ -140,7 +155,8 @@ docs/     the 48-hour build plan
 - The calls are simulated (see above); availability shown is not real, so the app tells users to call before going.
 - OpenStreetMap coverage varies: some places lack phone numbers, and a few results may be clinics rather than full hospitals.
 - The free Nominatim and OSRM servers are rate-limited; results are cached and requests spaced out, and the app falls back to demo places if they're unavailable.
-- Speech recognition uses the browser's built-in recogniser (Chrome / Edge, needs internet). Hindi and Kannada voices depend on the device.
+- Without a Sarvam key, speech recognition uses the browser's built-in recogniser (Chrome / Edge, needs internet) and Hindi / Kannada voices depend on the device.
+- The eval and tests run keyless (rules + phrase bank). The Gemini path is guarded by the rules' veto, but its accuracy isn't part of the eval numbers.
 - The free Render tier sleeps when idle, so the first load can take ~30 seconds.
 
 ## License

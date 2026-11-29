@@ -25,7 +25,7 @@ const QUERIES: Record<NeedKind, ("hospital" | "pharmacy" | "blood bank")[]> = {
 };
 
 /** Places that are not useful for a bed / blood / medicine request, by name. */
-const NOT_ACUTE = /dental|dentist|denta|orthodont|diagnostic|scan|imaging|x-?ray|radiolog|telerad|rx ?dx|laborator|\blab\b|pathology|eye|optic|vision|netra|nethra|skin|derma|cosmetic|aesthetic|hair|ayurved|ayush|vaidya|vaidyashala|kottakkal|arya vaidya|homoeo|homeo|unani|siddha|panchakarma|physio|rehab|fertility|ivf|piles|fistula|varicose|dialysis cent|veterinar|\bvet\b|animal|\bpet\b|nursing college|medical college(?! hospital)|institute of dental|ent clinic|psychiatr|de-?addiction|wellness|spa\b|yoga|naturopath|slimming|sexolog|hearing|speech therapy/i;
+const NOT_ACUTE = /dental|dentist|denta|orthodont|diagnostic|scan|imaging|x-?ray|radiolog|telerad|rx ?dx|laborator|\blab\b|pathology|eye|optic|vision|netra|nethra|skin|derma|cosmetic|aesthetic|hair|ayurved|ayush|vaidya|vaidyashala|kottakkal|arya vaidya|homoeo|homeo|unani|siddha|panchakarma|physio|rehab|fertility|ivf|piles|fistula|varicose|dialysis cent|veterinar|\bvet\b|animal|\bpet\b|nursing college|medical college(?! hospital)|institute of dental|ent clinic|psychiatr|de-?addiction|wellness|spa\b|yoga|naturopath|slimming|sexolog|hearing|speech therapy|leprosy|sanatorium|hospice|palliative/i;
 const NEONATAL = /child|children|kids|paediatric|pediatric|women|mother|maternity|matru|neonat|baby|motherhood|cloudnine|rainbow|multi|general|government|medical college hospital/i;
 
 /**
@@ -50,6 +50,12 @@ function suits(f: FoundPlace, need: NeedKind): boolean {
 /** Government, ESI and public hospitals (free care / Ayushman Bharat), and Jan Aushadhi generic stores. */
 const GOVT_PLACE = /government|govt|\bgovt\.?|general hospital|district hospital|taluk hospital|\besi\b|esic|employees.? state insurance|victoria hospital|bowring|lady curzon|k\.? ?c\.? general|vani vilas|minto|nimhans|kidwai|jayadeva|rajiv gandhi|indira gandhi institute|sanjay gandhi|primary health|\bphc\b|\bchc\b|community health|urban health|maternity home|railway hospital|military|command hospital|air force|corporation|bbmp|jan ?aushadhi|pmbjp|ayushman|public health|referral hospital|medical college hospital|bangalore medical college|mysore road|chest diseases|epidemic diseases/i;
 export const isGovtPlace = (name: string) => GOVT_PLACE.test(name);
+
+/** "Sri Sathya Sai General Hospital & Research Centre" -> "Sri Sathya Sai General Hospital". */
+function shortName(name: string): string {
+  const s = name.replace(/\s*[(&,].*$/, "").replace(/\s+(and|&)\s+research.*$/i, "").trim();
+  return s.length > 3 ? s : name;
+}
 
 /** Stable pseudo-random number 0..1 from a string (so a place keeps its personality). */
 function hash01(s: string, salt = 0): number {
@@ -86,6 +92,8 @@ function toPlace(f: FoundPlace): Place {
     busyness: 0.35 + r(6) * 0.4,
     contacts: [pool[Math.floor(r(7) * pool.length)], pool[Math.floor(r(8) * pool.length)]],
     real: true,
+    freeCare: isGovtPlace(f.name),
+    short: shortName(f.name),
   };
 }
 

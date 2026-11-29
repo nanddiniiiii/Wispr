@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { CallState, Place, RankedOption, SwarmRequest, SwarmSummary } from "@swarm/shared";
+import type { CallState, Place, SwarmEngine, RankedOption, SwarmRequest, SwarmSummary } from "@swarm/shared";
 import type { PlannedCall } from "../geo/places";
 import { childRng, makeRng, type Rng } from "../lib/rng";
 import { SimReceptionist, drawTruth, type Receptionist } from "../sim/receptionist";
 import { CallSession, type Classifier, type Timing } from "./callSession";
 import { SKIP_IF_FULL_WITHIN_MIN, recall } from "../memory";
+import { writeScripts, type Script } from "../sim/llmScript";
 
 export interface SwarmHooks {
   onUpdate(call: CallState): void;
@@ -29,7 +30,7 @@ export function rank(calls: CallState[]): RankedOption[] {
     .filter((c) => c.status === "AVAILABLE" || c.status === "MAYBE")
     .sort((a, b) => score(a) - score(b) || a.etaMin - b.etaMin)
     .slice(0, 3)
-    .map(({ placeId, place, status, distanceKm, etaMin, contact, note, timeHint }) => ({ placeId, place, status, distanceKm, etaMin, contact, note, timeHint }));
+    .map(({ placeId, place, status, distanceKm, etaMin, contact, note, timeHint, proof }) => ({ placeId, place, status, distanceKm, etaMin, contact, note, timeHint, proof }));
 }
 
 export class Swarm {
@@ -39,6 +40,9 @@ export class Swarm {
   source: "osm" | "demo" = "osm";
   summary?: SwarmSummary;
   readonly sessions: CallSession[] = [];
+  /** Who wrote the simulated desks' lines: Gemini, or the offline phrase bank. */
+  engine: SwarmEngine = { receptionist: "generator", classifier: "rules" };
+  private sims: SimReceptionist[] = [];
   private firstBedSent = false;
   private done = false;
   private timer?: NodeJS.Timeout;
@@ -59,7 +63,9 @@ export class Swarm {
       const memo = useMemory ? recall(place.id, request.need) : undefined;
       const skip = memo?.status === "FULL" && memo.minutesAgo <= SKIP_IF_FULL_WITHIN_MIN;
       const human = skip ? null : (customReceptionist?.(place, request, callRng, this.id) ?? null);
-      const receptionist = human ?? new SimReceptionist(callRng, place, request, drawTruth(callRng, place, request));
+      const sim = human ? null : new SimReceptionist(callRng, place, request, drawTruth(callRng, place, request));
+      if (sim && !skip) this.sims.push(sim);
+      const receptionist = human ?? sim!;
       const session = new CallSession(place, request, receptionist, classifier, timing, (s) => this.update(s), childRng(rng), {
         distanceKm,
         etaMin,
@@ -70,6 +76,25 @@ export class Swarm {
       if (skip) session.skipWith("FULL", `Said full ${memo!.minutesAgo === 0 ? "just now" : `${memo!.minutesAgo} min ago`} to another search. Not called again.`);
       this.sessions.push(session);
     }
+  }
+
+  /**
+   * Have Gemini write every simulated desk's lines in one request. Calls start dialling at once; a desk
+   * waits for its lines only when it first speaks, and uses the phrase bank if Gemini is slow or fails.
+   */
+  scriptWithGemini(timeoutMs = 12_000) {
+    const plans = this.sims.map((r) => ({ r, plan: r.plan() })).filter(({ plan }) => plan.kind !== "BUSY" && plan.kind !== "NO_ANSWER");
+    if (!plans.length) return;
+    this.engine = { ...this.engine, receptionist: "gemini" };
+    const written = writeScripts(
+      this.request,
+      plans.map((p) => p.plan),
+    ).catch(() => null);
+    const ready = Promise.race([written, new Promise<null>((r) => setTimeout(() => r(null), timeoutMs))]);
+    void ready.then((m) => {
+      if (!m) this.engine = { ...this.engine, receptionist: "generator" };
+    });
+    for (const { r, plan } of plans) r.useScript(ready.then((m): Script | undefined => m?.get(plan.place.id)));
   }
 
   get calls(): CallState[] {
@@ -99,7 +124,7 @@ export class Swarm {
     clearTimeout(this.timer);
     const calls = this.calls;
     const replied = calls.filter((c) => ["AVAILABLE", "MAYBE", "FULL"].includes(c.status)).length;
-    const summary: SwarmSummary = { swarmId: this.id, options: rank(calls), replied, total: calls.length };
+    const summary: SwarmSummary = { swarmId: this.id, options: rank(calls), replied, total: calls.length, engine: this.engine };
     this.summary = summary;
     if (!this.done) {
       this.done = true;

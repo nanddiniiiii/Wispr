@@ -1,3 +1,4 @@
+import { Mic } from "lucide-react";
 import type { Lang } from "@swarm/shared";
 import { UI } from "../lib/i18n";
 
@@ -12,43 +13,39 @@ interface Props {
   lang?: Lang;
 }
 
+/** The one primary action: the railway orange, navy glyph. */
 export function MicButton({ micOn, speaking, disabled, onTap, size = "lg", compact = false, lang = "en" }: Props) {
-  const dim = size === "lg" ? "h-24 w-24" : "h-16 w-16";
+  const dim = size === "lg" ? "h-24 w-24" : "h-14 w-14";
   const label = speaking ? UI.interrupt[lang] : micOn ? UI.listening[lang] : UI.tapSpeak[lang];
   return (
-    <div className="flex flex-col items-center gap-2">
+    <div className="flex flex-col items-center gap-2.5">
       <button
         type="button"
         onClick={onTap}
         disabled={disabled}
         aria-label={label}
-        className={`relative ${dim} rounded-full text-white shadow-lg transition focus:outline-none focus-visible:ring-4 focus-visible:ring-brand/40 disabled:opacity-50 ${
-          micOn ? "bg-bad" : "bg-brand hover:bg-brand-dark"
-        }`}
+        aria-pressed={micOn}
+        className={`btn relative ${dim} !rounded-full !p-0 shadow-[0_10px_24px_-10px_rgba(224,124,5,0.8)] ${micOn ? "bg-orange-deep" : "btn-orange"}`}
       >
         {micOn && (
           <>
-            <span className="mic-ring bg-bad/40" />
-            <span className="mic-ring delay bg-bad/30" />
-            <span className="mic-ring delay2 bg-bad/20" />
+            <span className="mic-ring" />
+            <span className="mic-ring delay" />
           </>
         )}
-        <span className="relative flex h-full w-full items-center justify-center">
+        <span className="relative flex h-full w-full items-center justify-center text-[#1f2b4d]">
           {speaking ? (
             <span className="flex items-center gap-1" aria-hidden>
               {[0, 1, 2, 3].map((i) => (
-                <span key={i} className="speak-bar" style={{ animationDelay: `${i * 0.12}s` }} />
+                <span key={i} className="speak-bar" style={{ animationDelay: `${i * 0.12}s`, height: size === "lg" ? 26 : 18 }} />
               ))}
             </span>
           ) : (
-            <svg viewBox="0 0 24 24" className={size === "lg" ? "h-10 w-10" : "h-7 w-7"} fill="currentColor" aria-hidden>
-              <path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Z" />
-              <path d="M18.5 11.5a.75.75 0 0 0-1.5 0 5 5 0 0 1-10 0 .75.75 0 0 0-1.5 0 6.5 6.5 0 0 0 5.75 6.46V20.5h-2.5a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-2.5v-2.54a6.5 6.5 0 0 0 5.75-6.46Z" />
-            </svg>
+            <Mic aria-hidden strokeWidth={2.25} className={size === "lg" ? "h-10 w-10" : "h-6 w-6"} />
           )}
         </span>
       </button>
-      {!compact && <span className="text-xs font-medium text-ink-soft">{label}</span>}
+      {!compact && <span className="text-sm font-medium text-ink-2">{label}</span>}
     </div>
   );
 }

@@ -49,6 +49,13 @@ const QUESTION_AGE = /\b(age|how old|umar|eshtu)\b/;
 const QUESTION_INS = /\b(insurance|cash|payment)\b/;
 const GREETING = /\b(hello|haan|yes|tell me|boliye|heli|go ahead|icu desk here|icu here|in charge here|maatadtidini|bol rahe)\b/;
 
+/** Does the reply contain a "no" of any kind (used to veto an LLM's "available")? */
+export function hasNegation(spoken: string): boolean {
+  const text = toLatin(spoken).replace(/…/g, " ").toLowerCase().replace(/[^\p{L}\p{N}\s?.]/gu, " ").replace(/\s+/g, " ").trim();
+  NEG_PHRASES.lastIndex = 0;
+  return NEG_PHRASES.test(text) || WEAK_NEG.test(text.replace(NEG_PHRASES, " "));
+}
+
 function findContact(raw: string): string | undefined {
   const m = raw.match(/\b(Dr\.?|Doctor|Sister)\s+([A-Z][a-z]+)/);
   if (m) return `${m[1] === "Sister" ? "Sister" : "Dr."} ${m[2]}`;

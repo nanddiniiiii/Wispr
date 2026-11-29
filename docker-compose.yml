@@ -1,5 +1,6 @@
 # docker compose up --build
 # Then open http://localhost:3001 in Chrome. No API keys or .env needed.
+# Optional AI layers: put GEMINI_API_KEY and/or SARVAM_API_KEY in a .env file next to this one.
 services:
   app:
     build: .
@@ -7,4 +8,6 @@ services:
       - "3001:3001"
     environment:
       PORT: "3001"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
     restart: unless-stopped

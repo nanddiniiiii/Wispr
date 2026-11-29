@@ -5,7 +5,7 @@ import { detectLang } from "../nlu/extract";
 import { agentSays, type AgentLine } from "./agentLines";
 
 export interface Classifier {
-  classify(text: string, confidence: number, ctx: { expect: Expect; need: SwarmRequest["need"] }): Promise<Classification>;
+  classify(text: string, confidence: number, ctx: { expect: Expect; need: SwarmRequest["need"]; needDetail?: string }): Promise<Classification>;
 }
 
 export interface Timing {
@@ -104,11 +104,17 @@ export class CallSession {
     return reply;
   }
 
-  private classify(reply: Reply, expect: Expect) {
-    return this.classifier.classify(reply.text, reply.confidence, { expect, need: this.request.need });
+  /** The desk's line that settled the answer (shown as proof on the chart). */
+  private decisive?: string;
+
+  private async classify(reply: Reply, expect: Expect) {
+    const c = await this.classifier.classify(reply.text, reply.confidence, { expect, need: this.request.need, needDetail: this.request.needDetail });
+    if (expect !== "CONTACT" && ["AVAILABLE", "MAYBE", "DIFFERENT_BED", "FULL"].includes(c.intent)) this.decisive = reply.text;
+    return c;
   }
 
   async run(): Promise<CallState> {
+    this.state.startedAt = Date.now();
     if (this.skipped) {
       await this.wait(this.jitter(300, 900));
       this.line("system", this.skipped.note);
@@ -190,6 +196,10 @@ export class CallSession {
 
   private finish(status: CallState["status"], extra: Partial<CallState>) {
     Object.assign(this.state, extra);
+    this.state.endedAt = Date.now();
+    if (status === "AVAILABLE" || status === "MAYBE" || status === "FULL") {
+      if (this.decisive && !this.skipped) this.state.proof = this.decisive.slice(0, 140);
+    }
     this.receptionist.end?.();
     this.set(status);
     return this.state;

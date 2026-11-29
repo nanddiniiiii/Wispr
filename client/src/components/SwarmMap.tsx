@@ -1,24 +1,27 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
-import { AREAS, type CallState, type Origin } from "@swarm/shared";
-import { STATUS_UI, isLive } from "../lib/status";
+import { type CallState, type Origin, type SwarmSummary } from "@swarm/shared";
+import { STATUS_COLOR, isLive } from "../lib/status";
 
 interface Props {
   origin?: Origin;
   calls: Record<string, CallState>;
   order: string[];
+  summary?: SwarmSummary;
+  wide: boolean;
   highlightId?: string;
-  /** Real road route to the highlighted place. */
+  /** Road route to the highlighted hospital. */
   route?: [number, number][];
   /** The turn being spoken right now. */
   guidePoint?: [number, number];
+  label: string;
   onPick?: (placeId: string) => void;
 }
 
-const BANGALORE: L.LatLngExpression = [12.97, 77.6];
+const BANGALORE: L.LatLngExpression = [12.95, 77.66];
 
-/** Live map: you in the middle, a line to every place being called, coloured by status, and the road route to the chosen one. */
-export function SwarmMap({ origin, calls, order, highlightId, route, guidePoint, onPick }: Props) {
+/** One geometry: every pin carries its chart row's number and status colour; a line runs from you to every hospital being called. */
+export function SwarmMap({ origin, calls, order, summary, wide, highlightId, route, guidePoint, label, onPick }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map>();
   const layer = useRef<L.LayerGroup>();
@@ -28,7 +31,7 @@ export function SwarmMap({ origin, calls, order, highlightId, route, guidePoint,
     if (!el.current || map.current) return;
     const m = L.map(el.current, { zoomControl: false, attributionControl: true, scrollWheelZoom: false }).setView(BANGALORE, 11);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       maxZoom: 18,
       className: "muted-tiles",
     }).addTo(m);
@@ -50,67 +53,70 @@ export function SwarmMap({ origin, calls, order, highlightId, route, guidePoint,
     if (!m || !g) return;
     g.clearLayers();
 
-    const you = origin
-      ? L.marker([origin.lat, origin.lng], { icon: L.divIcon({ className: "", html: '<div class="you-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), zIndexOffset: 1000 }).bindTooltip(origin.label, {
-          direction: "bottom",
-        })
-      : undefined;
+    // The row number a pin shows: rank 1-3 after the summary, else nearest-first order.
+    const rank = new Map<string, number>();
+    summary?.options.forEach((o, i) => rank.set(o.placeId, i + 1));
+    const ids = order;
+    const pts: L.LatLngTuple[] = origin ? [[origin.lat, origin.lng]] : [];
 
-    // Before a search: a few area names for orientation.
-    if (!order.length) {
-      for (const a of AREAS) {
-        L.marker([a.lat, a.lng], {
-          icon: L.divIcon({ className: "", html: `<span class="map-label">${a.name}</span>`, iconAnchor: [20, -6] }),
-          interactive: false,
-        }).addTo(g);
-      }
-      if (you) {
-        you.addTo(g);
-        m.flyTo([origin!.lat, origin!.lng], 14, { duration: 0.8 });
-      }
-      return;
+    if (origin && !wide) {
+      // The circle the search covered: out to the farthest place called (straight-line).
+      const far = Math.max(1, ...ids.map((id) => calls[id]).filter(Boolean).map((c) => L.latLng(origin.lat, origin.lng).distanceTo([c!.place.lat, c!.place.lng]) / 1000));
+      if (ids.length) L.circle([origin.lat, origin.lng], { radius: far * 1000 * 1.08, color: "#1f2b4d", weight: 1.2, opacity: 0.45, dashArray: "4 6", fill: true, fillOpacity: 0.03, interactive: false }).addTo(g);
     }
 
-    const pts: L.LatLngTuple[] = origin ? [[origin.lat, origin.lng]] : [];
-    for (const id of order) {
+    ids.forEach((id, i) => {
       const call = calls[id];
-      if (!call) continue;
-      const p = call.place;
-      const ui = STATUS_UI[call.status];
-      const live = isLive(call.status);
-      pts.push([p.lat, p.lng]);
+      const place = call?.place;
+      if (!place) return;
+      const status = call?.status ?? "QUEUED";
+      const color = order.length ? STATUS_COLOR[status] : "#5a6484";
+      const live = isLive(status);
+      if (order.length) pts.push([place.lat, place.lng]);
       const routed = id === highlightId && route?.length;
-      if (origin && !routed) {
+      if (origin && call && !routed) {
         L.polyline(
           [
             [origin.lat, origin.lng],
-            [p.lat, p.lng],
+            [place.lat, place.lng],
           ],
-          { color: ui.color, weight: live ? 2.5 : 2, opacity: live ? 0.9 : call.status === "FULL" || call.status === "CANCELLED" ? 0.25 : 0.7, className: live ? "call-line-active" : "" },
+          { color, weight: live ? 2.5 : 2, opacity: live ? 0.9 : status === "FULL" || status === "CANCELLED" ? 0.3 : 0.75, className: live ? "call-line-active" : "" },
         ).addTo(g);
       }
-      const big = call.status === "AVAILABLE" || id === highlightId;
-      L.circleMarker([p.lat, p.lng], { radius: big ? 10 : 7, color: "#fff", weight: 2, fillColor: ui.color, fillOpacity: 1 })
-        .bindTooltip(`${p.name}: ${ui.label}`, { direction: "top" })
+      const n = rank.get(id) ?? i + 1;
+      const big = status === "AVAILABLE" || id === highlightId || rank.has(id);
+      L.marker([place.lat, place.lng], {
+        icon: L.divIcon({ className: "", html: `<div class="pin${big ? " big" : ""}" style="background:${color}">${n}</div>`, iconSize: big ? [32, 32] : [26, 26], iconAnchor: big ? [16, 16] : [13, 13] }),
+        keyboard: false,
+        zIndexOffset: big ? 500 : 0,
+      })
+        .bindTooltip(`${n}. ${place.name}, ${place.area}`, { direction: "top", offset: [0, -12] })
         .on("click", () => onPick?.(id))
         .addTo(g);
-    }
+    });
+
     if (route?.length) {
-      L.polyline(route, { color: "#0b6e6e", weight: 7, opacity: 0.25 }).addTo(g);
-      L.polyline(route, { color: "#0b6e6e", weight: 4, opacity: 0.95 }).addTo(g);
+      L.polyline(route, { color: "#f7941d", weight: 8, opacity: 0.35 }).addTo(g);
+      L.polyline(route, { color: "#1f2b4d", weight: 4, opacity: 0.95 }).addTo(g);
     }
     if (guidePoint) {
-      L.circleMarker(guidePoint, { radius: 11, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1 }).addTo(g);
-      L.circleMarker(guidePoint, { radius: 20, color: "#2563eb", weight: 2, opacity: 0.5, fill: false, className: "call-line-active" }).addTo(g);
+      L.circleMarker(guidePoint, { radius: 11, color: "#fff", weight: 3, fillColor: "#f7941d", fillOpacity: 1 }).addTo(g);
+      L.circleMarker(guidePoint, { radius: 20, color: "#f7941d", weight: 2, opacity: 0.6, fill: false, className: "call-line-active" }).addTo(g);
     }
-    you?.addTo(g);
-    const key = `${origin?.lat}:${order.join(",")}:${route ? highlightId : ""}`;
-    if (key !== lastFitKey.current && pts.length > 1) {
-      lastFitKey.current = key;
-      const bounds = route?.length ? L.latLngBounds(route) : L.latLngBounds(pts);
-      m.flyToBounds(bounds, { padding: [36, 36], duration: 0.9, maxZoom: 15 });
+    if (origin) {
+      L.marker([origin.lat, origin.lng], { icon: L.divIcon({ className: "", html: '<div class="you-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), zIndexOffset: 1000, keyboard: false })
+        .bindTooltip(origin.label, { direction: "bottom" })
+        .addTo(g);
     }
-  }, [origin, calls, order, highlightId, route, guidePoint, onPick]);
 
-  return <div ref={el} className="h-full w-full" role="img" aria-label="Map of places being called" />;
+    const key = `${origin?.lat}:${origin?.lng}:${order.join(",")}:${route ? highlightId : ""}:${wide}`;
+    if (key !== lastFitKey.current) {
+      lastFitKey.current = key;
+      if (route?.length) m.flyToBounds(L.latLngBounds(route), { padding: [36, 36], duration: 0.9, maxZoom: 15 });
+      else if (pts.length > 1) m.flyToBounds(L.latLngBounds(pts), { padding: [40, 40], duration: 0.9, maxZoom: 14 });
+      else if (origin) m.flyTo([origin.lat, origin.lng], 12, { duration: 0.8 });
+    }
+  }, [origin, calls, order, summary, wide, highlightId, route, guidePoint, onPick]);
+
+  return <div ref={el} className="h-full w-full" role="img" aria-label={label} />;
 }

@@ -7,6 +7,7 @@
 import type { NeedKind } from "@swarm/shared";
 import { classifyRules, type Expect, type ReplyIntent } from "../classify/classifier";
 import { understandRules } from "../nlu/extract";
+import { combine } from "../classify";
 
 type C = [text: string, conf: number, expect: Expect, bed: NeedKind, want: ReplyIntent | ReplyIntent[]];
 
@@ -159,6 +160,28 @@ for (const [text, check, label, expect] of UNDERSTAND) {
   const ok = check(u);
   ok ? pass++ : fail++;
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label.padEnd(16)} ${ok ? "" : JSON.stringify(u)}`);
+}
+// The Gemini veto: even if the LLM says "available", a "no", a bad line or a "taken" must win.
+console.log("\nGemini veto (an LLM wrongly saying AVAILABLE)");
+const fakeYes = { intent: "AVAILABLE" as const, certainty: 0.9, source: "llm" as const };
+const VETO: [string, number][] = [
+  ["Available? No, sorry.", 0.92],
+  ["We had one free bed but it just got taken.", 0.9],
+  ["Yes … ICU … free …", 0.5],
+  ["ICU is full, try Manipal.", 0.95],
+  ["Not available right now.", 0.95],
+];
+for (const [text, conf] of VETO) {
+  const got = combine(fakeYes, text, conf, { expect: "MAIN", need: "ICU" }).intent;
+  const ok = got !== "AVAILABLE";
+  if (!ok) dangerous++;
+  ok ? pass++ : fail++;
+  console.log(`  ${ok ? "PASS" : "FAIL"}  ${got.padEnd(13)} ${text}`);
+}
+{
+  const got = combine(fakeYes, "Yes, we have one ICU bed free right now.", 0.93, { expect: "MAIN", need: "ICU" }).intent;
+  got === "AVAILABLE" ? pass++ : fail++;
+  console.log(`  ${got === "AVAILABLE" ? "PASS" : "FAIL"}  ${got.padEnd(13)} clear yes is kept`);
 }
 console.log(`\n${pass} passed, ${fail} failed, ${dangerous} dangerous false "Available"\n`);
 if (dangerous > 0) process.exitCode = 1;
