@@ -43,8 +43,7 @@ export async function geminiModel(): Promise<string | undefined> {
         .map((m) => m.name.replace(/^models\//, ""))
         .filter((n) => /^gemini-[\d.]+-flash/.test(n) && !/(image|tts|audio|live|embedding|thinking|computer)/.test(n));
       names.sort((a, b) => rankModel(b) - rankModel(a));
-      // 2.5 Flash first: its thinking can be switched off, so answers come in about a second.
-      // Newer models think before answering and time out on these short, latency-bound jobs.
+      // The best flash model this key can use; its thinking is turned down per request below.
       chosenModel = names[0] ?? "gemini-2.5-flash";
     } catch (e) {
       console.warn("Gemini model list failed:", (e as Error).message);
