@@ -64,10 +64,11 @@ export function finishListening() {
   else stopListening();
 }
 
-async function sarvamTranscribe(blob: Blob, diag?: Record<string, unknown>): Promise<{ text: string; lang: Lang; confidence: number | null } | null> {
+async function sarvamTranscribe(blob: Blob, diag?: Record<string, unknown>, lang?: Lang): Promise<{ text: string; lang: Lang; confidence: number | null } | null> {
   try {
     const headers: Record<string, string> = { "content-type": blob.type || "audio/wav" };
     if (diag) headers["x-diag"] = JSON.stringify(diag).slice(0, 600);
+    if (lang) headers["x-lang"] = lang;
     const res = await fetch("/api/stt", { method: "POST", headers, body: blob });
     if (!res.ok) return null;
     const d = (await res.json()) as { text?: string; lang?: Lang; confidence?: number | null; error?: string };
@@ -169,7 +170,10 @@ export async function listenOnce(opts: ListenOptions): Promise<ListenResult | nu
       const blob = stopCapture();
       const diag = { mobile, peak: Math.round(peak * 1000) / 1000, floor: Math.round(noiseFloor * 1000) / 1000, heardByMeter, ...info, bytes: blob?.size ?? 0, ms: Date.now() - started, ua: navigator.userAgent.slice(0, 120) };
       void (async () => {
-        const s = blob && blob.size > 8000 ? await sarvamTranscribe(blob, diag) : null;
+        // Near-silence (the mic delivered almost nothing): don't send it, or the speech model invents words.
+        const tooQuiet = !heardByMeter && peak < 0.006;
+        if (tooQuiet) void fetch("/api/diag", { method: "POST", body: `phone too-quiet peak=${diag.peak} track=${(diag as any).track}` }).catch(() => {});
+        const s = blob && blob.size > 8000 && !tooQuiet ? await sarvamTranscribe(blob, diag, opts.lang) : null;
         if (settled) return;
         if (s?.text) {
           // Sarvam gives no word confidence, and its language probability is low for mixed speech (not noise),

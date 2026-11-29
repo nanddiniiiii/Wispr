@@ -73,7 +73,8 @@ app.post("/api/stt", express.raw({ type: () => true, limit: "4mb" }), async (req
   if (!sarvamEnabled()) return res.status(503).json({ error: "no-sarvam" });
   const body = req.body as Buffer;
   if (!Buffer.isBuffer(body) || body.length < 500) return res.status(400).json({ error: "no-audio" });
-  const r = await transcribe(body, String(req.headers["content-type"] ?? "audio/webm"));
+  const hint = String(req.headers["x-lang"] ?? "");
+  const r = await transcribe(body, String(req.headers["content-type"] ?? "audio/webm"), hint === "en" || hint === "hi" || hint === "kn" ? hint : undefined);
   // Diagnostics for phones (mic readings and sizes only; never the audio or the words).
   let diag: unknown;
   try {

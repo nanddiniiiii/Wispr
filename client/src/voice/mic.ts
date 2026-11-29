@@ -22,7 +22,9 @@ export const micConstraints: MediaTrackConstraints = {
 export async function getMic(): Promise<MediaStream> {
   if (stream && stream.getAudioTracks().some((t) => t.readyState === "live")) return stream;
   opening ??= navigator.mediaDevices
-    .getUserMedia({ audio: micConstraints })
+    // Phones: echo cancellation / noise suppression switch Android into "call" audio mode, which can hand
+    // the page near-silence (especially right after the app has played its own voice). Use the plain mic there.
+    .getUserMedia({ audio: /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? { channelCount: 1, autoGainControl: true, echoCancellation: false, noiseSuppression: false } : micConstraints })
     .then((s) => {
       stream = s;
       try {
@@ -54,7 +56,9 @@ export async function getMic(): Promise<MediaStream> {
 /** Current loudness (RMS, 0..1) of the cleaned-up mic signal; 0 when the mic is closed. */
 /** For diagnostics: is audio actually flowing (context running, samples arriving)? */
 export function micInfo() {
-  return { ctxState: ctx?.state ?? "none", rate: ctx?.sampleRate ?? 0, chunks: pcm.length, capturing, hasProc: Boolean(proc) };
+  const t = stream?.getAudioTracks()[0];
+  const st = t?.getSettings?.() as MediaTrackSettings | undefined;
+  return { ctxState: ctx?.state ?? "none", rate: ctx?.sampleRate ?? 0, chunks: pcm.length, capturing, hasProc: Boolean(proc), track: t ? `${t.readyState}${t.muted ? ",muted" : ""}` : "none", ec: st?.echoCancellation, ns: st?.noiseSuppression };
 }
 
 export function micLevel(): number {

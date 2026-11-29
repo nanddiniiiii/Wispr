@@ -30,14 +30,16 @@ export interface SttResult {
   confidence: number | null;
 }
 
-export async function transcribe(audio: Buffer, mime: string): Promise<SttResult | null> {
+export async function transcribe(audio: Buffer, mime: string, lang?: Lang): Promise<SttResult | null> {
   if (!sarvamEnabled()) return null;
   const ext = /ogg/.test(mime) ? "ogg" : /mp4|m4a|aac/.test(mime) ? "m4a" : /wav/.test(mime) ? "wav" : "webm";
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(audio)], { type: mime || "audio/webm" }), `speech.${ext}`);
   form.append("model", STT_MODEL);
   form.append("mode", "transcribe");
-  form.append("language_code", "unknown");
+  // The language the user picked (EN / हिं / ಕ). Letting Sarvam guess turned accented English into
+  // Hindi or Kannada script. Hindi and Kannada modes still handle words mixed with English.
+  form.append("language_code", lang ? LANG_CODE[lang] : "unknown");
   try {
     const res = await fetch(`${API}/speech-to-text`, { method: "POST", headers: { "api-subscription-key": key() }, body: form, signal: AbortSignal.timeout(15_000) });
     if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 200)}`);
