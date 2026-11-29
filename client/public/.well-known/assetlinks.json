@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.onrender.swarm_caller.twa",
+        "sha256_cert_fingerprints": ["8F:F7:03:44:A9:ED:D7:3C:EB:C7:48:D2:C9:65:50:6B:EF:9D:99:58:E2:3C:50:1C:84:21:F2:99:4F:19:40:04"]
+      }
+    }]

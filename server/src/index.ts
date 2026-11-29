@@ -253,6 +253,8 @@ process.on("uncaughtException", (e) => console.error("uncaught exception:", e));
 // In production, serve the built client from the same origin.
 const clientDist = resolve(root, "client/dist");
 if (existsSync(clientDist)) {
+  // Android app (Trusted Web Activity) verification: lets the APK open full-screen without a URL bar.
+  app.get("/.well-known/assetlinks.json", (_req, res) => res.type("application/json").sendFile(resolve(clientDist, ".well-known/assetlinks.json")));
   app.use(express.static(clientDist));
   app.get(/^(?!\/api|\/socket\.io).*/, (_req, res) => res.sendFile(resolve(clientDist, "index.html")));
 }
