@@ -46,7 +46,7 @@ export function Caller() {
 
   const elapsed = startedAt ? Math.max(0, Math.floor(((endedAt ?? now) - startedAt) / 1000)) : 0;
   const origin = s.draft.origin;
-  const panelPlace: Place | undefined = s.panelPlaceId ? s.calls[s.panelPlaceId]?.place : undefined;
+  const panelPlace: Place | undefined = s.panel === "directions" && s.panelPlaceId ? (s.calls[s.panelPlaceId]?.place ?? s.holdTarget?.place) : undefined;
   const panelCall = s.panelPlaceId ? s.calls[s.panelPlaceId] : undefined;
   const caption = s.appSaid || UI.intro[L];
   const onPick = useMemo(() => (id: string) => c.listenIn(id), [c]);
@@ -516,8 +516,8 @@ function DirectionsPanel(p: {
     };
   }, [onClose]);
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[2000] flex justify-center p-3 sm:bottom-4 lg:justify-end lg:pr-8">
-      <div role="dialog" aria-label={`${UI.directionsTitle[lang]} ${place.name}`} className="t-panel-slide w-full max-w-md rounded-2xl border border-ink bg-paper p-5 shadow-[0_24px_48px_-20px_rgba(31,43,77,0.55)]" data-open={String(open)}>
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[2000] flex justify-center p-3 sm:bottom-4 lg:justify-end lg:pr-8">
+      <div role="dialog" aria-label={`${UI.directionsTitle[lang]} ${place.name}`} className="t-panel-slide pointer-events-auto w-full max-w-md rounded-2xl border border-ink bg-paper p-5 shadow-[0_24px_48px_-20px_rgba(31,43,77,0.55)]" data-open={String(open)}>
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-sm text-ink-3">{UI.directionsTitle[lang]}</p>
@@ -532,7 +532,7 @@ function DirectionsPanel(p: {
               </p>
             )}
           </div>
-          <button onClick={onClose} aria-label={UI.close[lang]} className="btn btn-line !hidden !h-10 !min-h-10 !w-10 !px-0 sm:!inline-flex">
+          <button onClick={onClose} aria-label={UI.close[lang]} className="btn btn-line !h-10 !min-h-10 !w-10 shrink-0 !px-0">
             <X aria-hidden className="h-4 w-4" />
           </button>
         </div>
@@ -581,11 +581,11 @@ function SharePanel({ lang, url, onClose }: { lang: Lang; url: string; onClose: 
     return () => window.removeEventListener("keydown", k);
   }, [url, onClose]);
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[2050] flex justify-center p-3 sm:bottom-4">
-      <div role="dialog" aria-label={UI.shareLive[lang]} className="t-panel-slide w-full max-w-md rounded-2xl border border-ink bg-paper p-5 shadow-[0_24px_48px_-20px_rgba(31,43,77,0.55)]" data-open="true">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[2050] flex justify-center p-3 sm:bottom-4">
+      <div role="dialog" aria-label={UI.shareLive[lang]} className="t-panel-slide pointer-events-auto w-full max-w-md rounded-2xl border border-ink bg-paper p-5 shadow-[0_24px_48px_-20px_rgba(31,43,77,0.55)]" data-open="true">
         <div className="flex items-start justify-between gap-3">
           <h2 className="text-lg font-semibold">{UI.shareLive[lang]}</h2>
-          <button onClick={onClose} aria-label={UI.close[lang]} className="btn btn-line !hidden !h-10 !min-h-10 !w-10 !px-0 sm:!inline-flex">
+          <button onClick={onClose} aria-label={UI.close[lang]} className="btn btn-line !h-10 !min-h-10 !w-10 shrink-0 !px-0">
             <X aria-hidden className="h-4 w-4" />
           </button>
         </div>

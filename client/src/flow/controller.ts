@@ -462,7 +462,7 @@ export class Controller {
   toggleInterrupt = () => this.set({ interruptByVoice: !this.state.interruptByVoice });
   closePanel = () => {
     this.stopGuide();
-    this.set({ panel: undefined });
+    this.set({ panel: undefined, panelPlaceId: undefined });
   };
   dismissEmergency = () => this.set({ emergency: false });
 
@@ -1014,7 +1014,7 @@ export class Controller {
       this.set({ phase: "done", panel: "directions", panelPlaceId: option.placeId, demo: false });
       this.showHandover(option);
       await this.say(SAY.kept(name, option.contact));
-      this.closeHandover();
+      // The card stays up until the family closes it (they show it at the desk).
       return this.startGuide(option, wasDemo ? 3 : 99);
     }
     if (result.kept === false) {

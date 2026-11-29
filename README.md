@@ -60,11 +60,12 @@ Settings (top right) shows which layers are on. With Docker, put the keys in a `
 ## Try it in 60 seconds
 
 - **No mic?** Tap **Watch the guided demo**: it speaks a request, runs a full search on real places and reserves the best one.
-- **With a mic** (Chrome or Edge): tap the mic and speak. Switch **EN / हिं / ಕ** to talk in Hindi or Kannada; the whole interface and the app's voice switch too.
+- **With a mic** (Chrome or Edge): tap the mic and speak. Pick **English / हिन्दी / ಕನ್ನಡ** on the start screen (or EN / हिं / ಕ at the top) to talk in Hindi or Kannada; the whole interface and the app's voice switch too.
 - **📍 Use my location** searches around your phone's GPS position.
-- **Be the hospital:** tap **📱 Try the live desk demo**, open the shown `/desk/<code>` link on a second phone, then search. The nearest place's call rings that phone; answer out loud and watch the card update. The private code means a desk only rings for your own searches.
-- **Listen in:** tap 🎧 on any card to hear that call. 📞 calls the real number when it's known.
-- ☾ / ☀ switches dark and light mode.
+- **Be the hospital:** open **Settings** (top right), scan the QR code or open the `/desk/<code>` link on a second phone, then search. The nearest place's call rings that phone; answer out loud and watch the card update. The private code means a desk only rings for your own searches.
+- **The chart:** every place called is a row with its distance, arrival time, status and the desk's own words. **Show the call** opens the transcript, **Listen** plays it, **Directions** draws the road route and speaks the turns, and **Phone them yourself** opens your dialer with the real number when it's known.
+- **Call to keep it** reserves the best place (simulated) and shows a **handover card with a QR code** for the emergency desk.
+- **Dark mode** is on the start screen and in Settings.
 
 ## Run it with Docker (recommended)
 
@@ -158,6 +159,10 @@ docs/     the 48-hour build plan
 - Without a Sarvam key, speech recognition uses the browser's built-in recogniser (Chrome / Edge, needs internet) and Hindi / Kannada voices depend on the device.
 - The eval and tests run keyless (rules + phrase bank). The Gemini path is guarded by the rules' veto, but its accuracy isn't part of the eval numbers.
 - The free Render tier sleeps when idle, so the first load can take ~30 seconds.
+
+## Credits
+
+Interface design (the "reservation chart") by Rishabh; built together for the hackathon.
 
 ## License
 

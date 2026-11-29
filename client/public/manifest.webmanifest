@@ -1,7 +1,7 @@
 {
-  "name": "Swarm Caller: find an ICU bed by voice",
+  "name": "Swarm Caller: find an ICU bed, blood or medicine by voice",
   "short_name": "Swarm Caller",
-  "description": "Say one sentence. Swarm Caller phones every nearby hospital at once and tells you where the ICU bed is.",
+  "description": "Say one sentence. Swarm Caller phones the nearest hospitals, pharmacies and blood banks at once and tells you who has what you need.",
   "id": "/",
   "lang": "en-IN",
   "dir": "ltr",
@@ -9,8 +9,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f6f8fb",
-  "theme_color": "#0b6e6e",
+  "background_color": "#ffffff",
+  "theme_color": "#1f2b4d",
   "categories": ["medical", "health", "utilities"],
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
